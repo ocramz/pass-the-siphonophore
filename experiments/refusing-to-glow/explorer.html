@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refusing to glow</title>
+<meta name="claude:search" content="An interactive explorer for a toy simulation of a five-member glowing sea colony, asking what it costs when one member refuses to glow. Tap a member, pick how it refuses (going dark, carrying a lantern, looping an echo), set the hunters and how much light leaks, and read the paired costs, heat maps, dot plots, time series and side-by-side movies. Deep-sea, bioluminescent look; a simulation results explorer and dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* One night palette in every theme: the subject is the deep sea. */
+:root{color-scheme:dark;--bg:#061820;--bg2:#0a2531;--ink:#e4f3f2;--dim:#9dbdc0;--line:#1f3e4a;
+  --glow:#7ff5e3;--flare:#f4e2b8;--hunt:#ff5a52;--dark:#338ced;--lantern:#e76624;--echo:#00a888;
+  --worse:#f0605e;--better:#4b9cf0;--none:#8fa3a8}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.alt{background:var(--bg2)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(32px,4.6vw,52px);line-height:1.05;margin:0 0 14px;letter-spacing:-.01em;max-width:20ch}
+h2{font-weight:800;font-size:clamp(24px,3vw,34px);line-height:1.1;margin:0 0 10px;max-width:30ch}
+h3{font-size:17px;margin:0 0 6px}
+p{max-width:68ch;margin:0 0 12px}
+a{color:var(--glow)}
+code{font-size:15px;color:var(--flare);overflow-wrap:anywhere}
+.dim{color:var(--dim)}
+.lede{font-size:clamp(17px,1.6vw,19px);color:var(--dim);max-width:62ch}
+.hero{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start;margin-top:22px}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+#sea{width:100%;display:block;border-radius:16px;touch-action:manipulation;overflow:hidden}
+#sea .m{cursor:pointer;outline:none}
+#sea .m:focus-visible .ring{stroke:var(--glow);stroke-width:2;stroke-opacity:1}
+#cap{margin:12px 0 4px;font-weight:600}
+.ctl{display:grid;gap:12px;margin-top:14px}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 12px;align-items:center}
+@media(max-width:520px){.row{grid-template-columns:minmax(0,1fr)}}
+.lab{font-size:14px;color:var(--dim)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.seg button:hover{border-color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.seg button i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;background:var(--c)}
+input[type=range]{width:100%;height:44px;accent-color:var(--glow);margin:0}
+.range{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.range output{font-weight:800;min-width:4.5em;text-align:right}
+select{font:inherit;font-size:16px;min-height:44px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:6px 10px;max-width:100%}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,video:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+#figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 20px}
+@media(max-width:380px){#figs{grid-template-columns:minmax(0,1fr)}}
+.fig{border-top:1px solid var(--line);padding-top:10px}
+.fig .k{font-size:14px;color:var(--dim);line-height:1.3}
+.fig .v{font-size:clamp(32px,3.6vw,44px);font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.fig .u{font-size:16px;font-weight:600;color:var(--dim);margin-left:5px}
+.fig .w{font-size:15px;font-weight:600}
+.fig .w::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;background:var(--c,var(--none))}
+.fig .s{font-size:14px;color:var(--dim);line-height:1.4}
+#status{font-size:15px;color:var(--dim);margin:0 0 14px;min-height:1.5em}
+#status.err{color:var(--worse)}
+.note{font-size:14px;color:var(--dim)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin:14px 0}
+.bar label{font-size:14px;color:var(--dim);margin-right:8px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:18px 22px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px}
+@media(max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:13px}
+svg .ax{fill:var(--dim)}
+svg .b{font-weight:600}
+.scale{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--dim);flex-wrap:wrap}
+.scale span.g{display:inline-block;width:150px;height:12px;border-radius:3px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--dim);margin:6px 0 10px}
+.key i{display:inline-block;width:18px;height:3px;border-radius:2px;background:var(--c);vertical-align:middle;margin-right:7px}
+#tip{position:fixed;pointer-events:none;background:#0f3140;border:1px solid #2d5565;border-radius:8px;padding:8px 11px;font-size:14px;line-height:1.45;max-width:290px;z-index:9;display:none;box-shadow:0 8px 28px #0009}
+#tip .s{font-weight:800;font-size:15px}
+#tip .d{color:var(--dim)}
+#tip i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:7px;vertical-align:middle}
+details{margin-top:16px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--dim);width:max-content;max-width:100%}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:6px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.movies{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px 32px;margin-top:18px}
+video{width:100%;display:block;border-radius:10px;background:#000;aspect-ratio:16/10}
+figure{margin:0}
+figcaption{margin-top:10px;font-size:15px;color:var(--dim)}
+figcaption b{color:var(--ink)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 40px}
+@keyframes beat{0%,100%{opacity:.5}50%{opacity:1}}
+@keyframes loop{0%{opacity:1}14%{opacity:.45}30%{opacity:.95}50%{opacity:.5}72%{opacity:.9}100%{opacity:1}}
+.pulse{animation:beat 1.25s ease-in-out infinite}
+.loop{animation:loop 3s linear infinite}
+@media(prefers-reduced-motion:reduce){.pulse,.loop{animation:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--dim)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+  <div class="wrap">
+    <h1>One member’s darkness can’t hide a glowing colony</h1>
+    <p class="lede">A toy simulation of the seed question: what does it cost a colony when one member refuses to glow? Five members swim to shelter. One refuses. Every number below is that colony minus the same colony on the same sea with everyone glowing.</p>
+
+    <div class="hero">
+      <div>
+        <svg id="sea" role="group" aria-label="The colony: five members on their way to shelter. Choose who refuses with the buttons below."></svg>
+        <p id="cap">Thruster 2 goes dark.</p>
+        <p class="note">Tap a member to choose who refuses. Members glow in step. The refuser shows its stance, and hunters lurk at the edges.</p>
+        <div class="ctl">
+          <div class="row"><span class="lab" id="who-l">Who refuses</span>
+            <div class="seg" id="who" data-k="who" role="group" aria-labelledby="who-l">
+              <button data-v="head flare">Head Flare</button><button data-v="thruster 1">Thruster 1</button><button data-v="thruster 2">Thruster 2</button><button data-v="thruster 3">Thruster 3</button><button data-v="tail flare">Tail Flare</button><button data-v="any">Any (pooled)</button>
+            </div></div>
+          <div class="row"><span class="lab" id="how-l">How</span>
+            <div class="seg" id="how" data-k="how" role="group" aria-labelledby="how-l">
+              <button data-v="dark"><i style="--c:var(--dark)"></i>Goes dark</button><button data-v="lantern"><i style="--c:var(--lantern)"></i>Carries the Lantern</button><button data-v="echo"><i style="--c:var(--echo)"></i>Loops the Echo</button>
+            </div></div>
+          <div class="row"><span class="lab" id="body-l">Body</span>
+            <div class="seg" id="body" data-k="body" role="group" aria-labelledby="body-l">
+              <button data-v="chain">A chain</button><button data-v="free">Free swimmers</button>
+            </div></div>
+          <div class="row"><label class="lab" for="rate">Hunters a minute</label>
+            <div class="range"><input type="range" id="rate" min="0" max="4" step="1" value="3"><output id="rate-v" for="rate">2</output></div></div>
+          <div class="row"><label class="lab" for="leak">Leak</label>
+            <div class="range"><input type="range" id="leak" min="0" max="4" step="1" value="2"><output id="leak-v" for="leak">1</output></div></div>
+        </div>
+      </div>
+
+      <div>
+        <p id="status" role="status">Loading the results…</p>
+        <div id="figs">
+          <div class="fig" id="f-others_sheltered"><div class="k">The other four, sheltered at the end</div><div><span class="v">–</span><span class="u">members</span></div><div class="w"></div><div class="s"></div></div>
+          <div class="fig" id="f-time_to_shelter"><div class="k">Time until everyone left is sheltered</div><div><span class="v">–</span><span class="u">s</span></div><div class="w"></div><div class="s"></div></div>
+          <div class="fig" id="f-refuser_alive"><div class="k">The refuser, alive at the end</div><div><span class="v">–</span><span class="u">points</span></div><div class="w"></div><div class="s"></div></div>
+          <div class="fig" id="f-refuser_sheltered"><div class="k">The refuser, sheltered at the end</div><div><span class="v">–</span><span class="u">points</span></div><div class="w"></div><div class="s"></div></div>
+        </div>
+        <p class="note" style="margin-top:18px">Each figure is the mean change over 200 seas, with its 95% interval. The baseline is the same member in the all-glowing colony. <b>Leak</b> is how much effort, strain and fear show in a glowing member’s light; 1 is the default.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="band alt" id="map-s">
+  <div class="wrap">
+    <h2>Almost nowhere does a refusal help the other four</h2>
+    <p>Each square is one sea: how much light leaks, against how many hunters come. The colour shows the cost of the refusal chosen above. The only gains for the other four are in a chain whose light doesn’t leak, where a steady Lantern draws the hunter away from them. Tap a square to set the sea.</p>
+    <div class="bar">
+      <span><label for="mapo">Outcome</label><select id="mapo"></select></span>
+      <span class="scale" id="scale"></span>
+    </div>
+    <div class="grid3" id="maps"><svg aria-label="Cost when the member goes dark"></svg><svg aria-label="Cost when the member carries the Lantern"></svg><svg aria-label="Cost when the member loops the Echo"></svg></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table class="stack" id="map-t"></table></div></details>
+  </div>
+</section>
+
+<section class="band" id="pos-s">
+  <div class="wrap">
+    <h2>Where you sit matters more than how you refuse</h2>
+    <p>The cost for the sea chosen above, for each member in turn, with 95% intervals. The highlighted row is the member chosen above. In a chain in calm water, a Thruster’s refusal costs time and a Flare’s costs little. Among free swimmers, the tail Flare is the rear lookout, and its going dark costs the others most.</p>
+    <div class="key" id="pos-k"><span><i style="--c:var(--dark)"></i>Goes dark</span><span><i style="--c:var(--lantern)"></i>Carries the Lantern</span><span><i style="--c:var(--echo)"></i>Loops the Echo</span></div>
+    <div class="grid2" id="pos"><svg></svg><svg></svg><svg></svg><svg></svg></div>
+    <details><summary>Show as a table</summary><div class="scroll"><table class="stack" id="pos-t"></table></div></details>
+  </div>
+</section>
+
+<section class="band alt" id="ts-s">
+  <div class="wrap">
+    <h2>Free swimmers never make up the lost ground</h2>
+    <p>The journey second by second, for the body chosen above, at the default leak. The top panel is the colony with everyone glowing. The lower panel is the change when one member refuses, pooled over the five members, with a 95% band. Hover or tap to read a moment.</p>
+    <div class="bar">
+      <div class="seg" id="tsm" data-k="tsM" role="group" aria-label="What to show">
+        <button data-v="progress">Way covered</button><button data-v="sheltered">In shelter</button><button data-v="knowledge">Knowledge of the way</button><button data-v="sync">Sync</button><button data-v="alarm">Fear</button><button data-v="strain">Strain</button><button data-v="light">Light</button>
+      </div>
+      <div class="seg" id="tsr" data-k="tsR" data-num="1" role="group" aria-label="Sea">
+        <button data-v="0">Calm water</button><button data-v="2">2 hunters a minute</button>
+      </div>
+    </div>
+    <div class="key"><span><i style="--c:#a3adb0"></i>Everyone glows</span><span><i style="--c:var(--dark)"></i>Goes dark</span><span><i style="--c:var(--lantern)"></i>Carries the Lantern</span><span><i style="--c:var(--echo)"></i>Loops the Echo</span></div>
+    <svg id="ts" aria-label="Time series of the chosen measure"></svg>
+    <p class="note">Recorded over 300 seas at leak 1, in calm water and with 2 hunters a minute.</p>
+    <details><summary>Show as a table (every 10 s)</summary><div class="scroll"><table class="stack" id="ts-t"></table></div></details>
+  </div>
+</section>
+
+<section class="band" id="ch-s">
+  <div class="wrap">
+    <h2>No single channel carries the cost</h2>
+    <p>Light does five jobs here. <b>Relay</b> passes on the way. <b>Rhythm</b> keeps the colony in step. <b>Care</b> brings neighbours to hold formation round a strained member. <b>Alarm</b> spreads fear of a hunter. <b>Suppression</b> is the effort a refuser spends holding its leaking light in. Blind one job to light, in the baseline and the refusal alike, and see how much of the cost goes with it. In calm water, holding light in carries most of the delay. With hunters about, blinding care or alarm makes a refusal cost <i>more</i>.</p>
+    <div class="bar">
+      <span><label for="cho">Outcome</label><select id="cho"></select></span>
+      <div class="seg" id="chr" data-k="chR" data-num="1" role="group" aria-label="Sea">
+        <button data-v="0">Calm water</button><button data-v="2">2 hunters a minute</button>
+      </div>
+    </div>
+    <div class="key"><span><i style="--c:var(--dark)"></i>Goes dark</span><span><i style="--c:var(--lantern)"></i>Carries the Lantern</span><span><i style="--c:var(--echo)"></i>Loops the Echo</span></div>
+    <svg id="ch" aria-label="Cost of refusing with one channel blinded at a time"></svg>
+    <p class="note" id="ch-n">A chain at leak 1, 200 seas. Uses the member chosen above.</p>
+    <details><summary>Show as a table</summary><div class="scroll"><table class="stack" id="ch-t"></table></div></details>
+  </div>
+</section>
+
+<section class="band alt" id="mv-s">
+  <div class="wrap">
+    <h2>Watch the same sea with and without the refusal</h2>
+    <p>Each movie plays the colony where everyone glows beside the refusal, on one sea with the same random numbers, so every difference comes from the refusal. Each sea was chosen to be typical rather than dramatic.</p>
+    <div class="movies">
+      <figure><video controls preload="none" playsinline poster="movies/chain_calm_middle_dark.png"><source src="movies/chain_calm_middle_dark.mp4" type="video/mp4"></video>
+        <figcaption><b>A chain in calm water, the middle Thruster goes dark.</b> It holds its light in, and the chain arrives a few seconds late.</figcaption></figure>
+      <figure><video controls preload="none" playsinline poster="movies/chain_hunted_head_dark.png"><source src="movies/chain_hunted_head_dark.mp4" type="video/mp4"></video>
+        <figcaption><b>A chain with hunters about, the head Flare goes dark.</b> The hunter cannot see it and goes for the glowing others. Once the tail Flare is lost, nobody visible knows the way.</figcaption></figure>
+      <figure><video controls preload="none" playsinline poster="movies/free_calm_tail_dark.png"><source src="movies/free_calm_tail_dark.mp4" type="video/mp4"></video>
+        <figcaption><b>Free swimmers in calm water, the tail Flare goes dark.</b> Without the rear lookout, stragglers lose their way.</figcaption></figure>
+      <figure><video controls preload="none" playsinline poster="movies/free_hunted_stances.png"><source src="movies/free_hunted_stances.mp4" type="video/mp4"></video>
+        <figcaption><b>Free swimmers with hunters about, three ways for Thruster 2 to refuse.</b> Everyone glowing, dark, Lantern and Echo, all on the same sea.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap cols">
+    <div>
+      <h3>How the model works</h3>
+      <p class="dim">A glowing member’s light is a meant part plus what leaks from its effort, strain and fear, pulsing with its beat. Members see each other’s light dimmed with distance, and act only on what they see. Hunters arrive at random and chase the brightest light. They cannot see a dark member. A <b>Lantern</b> is steady borrowed light, findable but unreadable. An <b>Echo</b> replays three seconds of its carrier, findable but stale. Both are cells from the game.</p>
+    </div>
+    <div>
+      <h3>What it leaves out</h3>
+      <p class="dim">It is a toy model with parameters set by hand, so the results follow from its assumptions. Each member keeps one stance for the whole journey: nobody goes dark only when a hunter is near, and the colony never goes dark as a whole. The code, data and README live in <code>experiments/refusing-to-glow</code> in the game’s repository. Run <code>uv run glowsim all</code> to reproduce every number here.</p>
+    </div>
+  </div>
+</footer>
+
+<div id="tip" role="tooltip"></div>
+
+<script>
+{
+// ---------------------------------------------------------------- constants
+
+const NS = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+
+// The grid the danger study covers, in the order of the sliders.
+const LEAKS = [0, 0.5, 1, 1.5, 2];
+const RATES = [0, 0.5, 1, 2, 4];
+const POS = ['head flare', 'thruster 1', 'thruster 2', 'thruster 3', 'tail flare'];
+const NAME = {any: 'Any member', 'head flare': 'Head Flare', 'thruster 1': 'Thruster 1',
+  'thruster 2': 'Thruster 2', 'thruster 3': 'Thruster 3', 'tail flare': 'Tail Flare'};
+const STANCES = [
+  {id: 'dark', label: 'Goes dark', verb: 'goes dark', c: '#338ced'},
+  {id: 'lantern', label: 'Carries the Lantern', verb: 'carries the Lantern', c: '#e76624'},
+  {id: 'echo', label: 'Loops the Echo', verb: 'loops the Echo', c: '#00a888'},
+];
+const STANCE = Object.fromEntries(STANCES.map(s => [s.id, s]));
+const BASE_C = '#a3adb0';
+
+// Outcomes: how to show each one (scale k, unit, decimals) and which way is
+// better for the colony (dir +1: higher, -1: lower, 0: neither).
+const OUT = {
+  others_sheltered: {label: 'The other four, sheltered', unit: 'members', k: 1, dp: 2, cdp: 2, dir: 1, of: 4},
+  others_alive: {label: 'The other four, alive', unit: 'members', k: 1, dp: 2, cdp: 2, dir: 1, of: 4},
+  refuser_alive: {label: 'The refuser, alive', unit: 'points', k: 100, dp: 1, cdp: 0, dir: 1, pct: true},
+  refuser_sheltered: {label: 'The refuser, sheltered', unit: 'points', k: 100, dp: 1, cdp: 0, dir: 1, pct: true},
+  time_to_shelter: {label: 'Time to shelter', unit: 's', k: 1, dp: 1, cdp: 0, dir: -1},
+  colony_sheltered: {label: 'The whole colony, sheltered', unit: 'members', k: 1, dp: 2, cdp: 2, dir: 1, of: 5},
+  strikes: {label: 'Hunter strikes', unit: 'strikes', k: 1, dp: 2, cdp: 1, dir: -1},
+  refuser_alone_time: {label: 'The refuser, strained and unheld', unit: 's', k: 1, dp: 1, cdp: 0, dir: -1},
+  others_alone_time: {label: 'The other four, strained and unheld', unit: 's', k: 1, dp: 1, cdp: 0, dir: -1},
+  mean_knowledge: {label: 'Thrusters’ knowledge of the way', unit: 'points', k: 100, dp: 1, cdp: 0, dir: 1},
+  mean_sync: {label: 'Sync while travelling', unit: 'points', k: 100, dp: 1, cdp: 0, dir: 1},
+  mean_light: {label: 'Light per member', unit: '', k: 1, dp: 3, cdp: 2, dir: 0},
+};
+const KEY4 = ['others_sheltered', 'time_to_shelter', 'refuser_alive', 'refuser_sheltered'];
+
+// Time-series measures: baseline shown in `base` units, changes in `unit`.
+const TRACE = {
+  progress: {label: 'Way covered', k: 100, base: '% of the way', unit: 'points', dp: 1},
+  sheltered: {label: 'Members in shelter', k: 1, base: 'members', unit: 'members', dp: 2},
+  knowledge: {label: 'Thrusters’ knowledge of the way', k: 100, base: '%', unit: 'points', dp: 1},
+  sync: {label: 'Sync', k: 100, base: '%', unit: 'points', dp: 1},
+  alarm: {label: 'Fear', k: 100, base: '% of full fear', unit: 'points', dp: 1},
+  strain: {label: 'Strain', k: 100, base: '% of full strain', unit: 'points', dp: 1},
+  light: {label: 'Light per member', k: 1, base: 'light', unit: 'light', dp: 3},
+};
+
+const BLIND = [
+  {key: 'none', label: 'Nothing blinded'}, {key: 'relay', label: 'Relay blind'},
+  {key: 'rhythm', label: 'Rhythm blind'}, {key: 'care', label: 'Care blind'},
+  {key: 'alarm', label: 'Alarm blind'}, {key: 'suppression', label: 'Suppression blind'},
+];
+
+// ---------------------------------------------------------------- state
+
+const S = {who: 'thruster 2', how: 'dark', body: 'chain', rate: 3, leak: 2,
+  map: 'others_sheltered', tsM: 'progress', tsR: 2, chR: 2, chO: 'others_sheltered'};
+const VALID = {who: ['any', ...POS], how: STANCES.map(s => s.id), body: ['chain', 'free'],
+  rate: [0, 1, 2, 3, 4], leak: [0, 1, 2, 3, 4], map: Object.keys(OUT), tsM: Object.keys(TRACE),
+  tsR: [0, 2], chR: [0, 2], chO: KEY4};
+
+// Results, keyed by condition. Filled once the CSVs arrive.
+const D = new Map(), CH = new Map(), TR = new Map();
+let ready = false;
+const kD = (...parts) => parts.join('|');
+const cost = (o, who = S.who, how = S.how, li = S.leak, ri = S.rate, body = S.body) =>
+  D.get(kD(body, LEAKS[li], RATES[ri], who, how, o));
+
+// ---------------------------------------------------------------- helpers
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function txt(parent, x, y, s, attrs = {}) {
+  const t = el('text', {x, y, ...attrs}, parent);
+  t.textContent = s;
+  return t;
+}
+// Signed number with a true minus sign; a value that rounds to zero is plain 0.
+function sgn(v, dp) {
+  if (!isFinite(v)) return 'n/a';
+  const r = Number(v.toFixed(dp));
+  if (r === 0) return (0).toFixed(dp);
+  return (r > 0 ? '+' : '−') + Math.abs(r).toFixed(dp);
+}
+const num = (v, dp) => isFinite(v) ? v.toFixed(dp).replace('-', '−') : 'n/a';
+const interval = (e, o) => `95%: ${sgn(e.lo * o.k, o.dp)} to ${sgn(e.hi * o.k, o.dp)}`;
+function baseline(e, o) {
+  if (o.pct) return `${num(e.b * 100, 1)}%`;
+  if (o.of) return `${num(e.b, 2)} of ${o.of}`;
+  return `${num(e.b * o.k, o.dp)} ${o.unit}`.trim();
+}
+// Is the change clearly better, clearly worse, or neither?
+function verdict(e, o) {
+  if (!e || !isFinite(e.c)) return ['No data', 'var(--none)'];
+  if (e.lo === 0 && e.hi === 0) return ['No change', 'var(--none)'];
+  if (e.lo <= 0 && e.hi >= 0) return ['No clear change', 'var(--none)'];
+  if (o.dir === 0) return [e.c > 0 ? 'Higher' : 'Lower', 'var(--none)'];
+  return o.dir * e.c > 0 ? ['Better', 'var(--better)'] : ['Worse', 'var(--worse)'];
+}
+function ticks(a, b, n) {
+  const raw = (b - a) / n, mag = 10 ** Math.floor(Math.log10(raw)), f = raw / mag;
+  const step = (f >= 7.5 ? 10 : f >= 3.5 ? 5 : f >= 1.5 ? 2 : 1) * mag, out = [];
+  for (let v = Math.ceil(a / step) * step; v <= b + step * 1e-6; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+const tickLabel = v => Math.abs(v) < 1e-9 ? '0' : String(+v.toFixed(3)).replace('-', '−');
+
+// Diverging colour for heat cells: red is worse, blue is better, grey is no change.
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const MID = hex('#22353d'), GOOD = hex('#4b9cf0'), BAD = hex('#f0605e');
+const strength = t => Math.min(1, Math.abs(t)) ** 0.7;
+function heatColour(t) {
+  if (!isFinite(t)) return '#152730';
+  const a = strength(t), pole = t >= 0 ? GOOD : BAD;
+  return `rgb(${MID.map((m, i) => Math.round(m + (pole[i] - m) * a))})`;
+}
+const inkOn = t => strength(t) > 0.75 ? '#061820' : '#e4f3f2';
+
+// ---------------------------------------------------------------- tooltip
+
+const tip = $('tip');
+function place(ev) {
+  const r = tip.getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 16;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 16;
+  tip.style.left = Math.max(8, x) + 'px';
+  tip.style.top = Math.max(8, y) + 'px';
+}
+// lines: [text, className, keyColour]
+function showTip(ev, lines) {
+  tip.replaceChildren(...lines.map(([text, cls, colour]) => {
+    const d = document.createElement('div');
+    if (colour) { const i = document.createElement('i'); i.style.background = colour; d.appendChild(i); }
+    d.append(text);
+    if (cls) d.className = cls;
+    return d;
+  }));
+  tip.style.display = 'block';
+  place(ev);
+}
+const hideTip = () => { tip.style.display = 'none'; };
+function hover(node, lines) {
+  node.addEventListener('pointerenter', e => showTip(e, lines()));
+  node.addEventListener('pointermove', place);
+  node.addEventListener('pointerleave', hideTip);
+}
+addEventListener('scroll', hideTip, {passive: true});
+
+function table(id, head, body) {
+  const t = $(id);
+  t.replaceChildren();
+  const hr = t.createTHead().insertRow();
+  for (const h of head) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  const tb = t.createTBody();
+  for (const r of body) {
+    const row = tb.insertRow();
+    r.forEach((v, i) => { const c = row.insertCell(); c.textContent = v; if (i) c.className = 'n'; });
+  }
+}
+const cell = (e, o) => e && isFinite(e.c)
+  ? `${sgn(e.c * o.k, o.dp)} (${sgn(e.lo * o.k, o.dp)} to ${sgn(e.hi * o.k, o.dp)})` : 'n/a';
+
+// ---------------------------------------------------------------- the sea
+
+function radial(defs, id, colour) {
+  const g = el('radialGradient', {id}, defs);
+  el('stop', {offset: '0%', 'stop-color': colour, 'stop-opacity': 0.75}, g);
+  el('stop', {offset: '45%', 'stop-color': colour, 'stop-opacity': 0.22}, g);
+  el('stop', {offset: '100%', 'stop-color': colour, 'stop-opacity': 0}, g);
+}
+
+function drawSea() {
+  const svg = $('sea'), W = svg.clientWidth || 640;
+  const H = Math.round(Math.min(430, Math.max(250, W * 0.52)));
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  const defs = el('defs', {}, svg);
+  const water = el('linearGradient', {id: 'water', x1: 0, y1: 0, x2: 0, y2: 1}, defs);
+  el('stop', {offset: '0%', 'stop-color': '#0d3341'}, water);
+  el('stop', {offset: '100%', 'stop-color': '#041118'}, water);
+  radial(defs, 'gT', '#7ff5e3');
+  radial(defs, 'gF', '#f4e2b8');
+  radial(defs, 'gL', '#ff9a5c');
+  radial(defs, 'gE', '#2fd6b0');
+  el('rect', {width: W, height: H, fill: 'url(#water)'}, svg);
+
+  // Marine snow, the same every time.
+  let seed = 11;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 80; i++) {
+    el('circle', {cx: rnd() * W, cy: rnd() * H, r: 0.6 + rnd() * 1.3, fill: '#d6f7f2', opacity: 0.12 + rnd() * 0.25}, svg);
+  }
+
+  // The shelter ahead, cut by the right edge.
+  const sr = H * 0.38, sx = W * 0.93, sy = H * 0.5;
+  el('circle', {cx: sx, cy: sy, r: sr, fill: '#7ff5e3', 'fill-opacity': 0.04, stroke: '#7ff5e3',
+    'stroke-opacity': 0.5, 'stroke-width': 2, 'stroke-dasharray': '2 7', 'stroke-linecap': 'round'}, svg);
+  txt(svg, Math.min(sx, W - 34), sy - sr - 10, 'shelter', {'text-anchor': 'middle', class: 'ax'});
+
+  // The colony: head Flare in front, nearest the shelter.
+  const free = S.body === 'free', R = Math.min(20, Math.max(11, W * 0.025));
+  const cx = W * 0.4, cy = H * 0.52, step = Math.min(W * 0.1, 76);
+  const SCATTER = [[1.9, -0.35], [0.7, 0.75], [-0.1, -0.6], [-0.9, 0.45], [-2.1, -0.15]];
+  const pts = POS.map((p, i) => free
+    ? [cx + SCATTER[i][0] * step * 1.2, cy + SCATTER[i][1] * step * 1.5]
+    : [cx + (2 - i) * step, cy + Math.sin(i * 1.2) * step * 0.28]);
+  const leak = LEAKS[S.leak];
+
+  const halos = el('g', {}, svg);
+  if (!free) {
+    for (let i = 0; i < 4; i++) {
+      el('line', {x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1],
+        stroke: '#3d6878', 'stroke-width': 3, 'stroke-linecap': 'round'}, svg);
+    }
+  }
+  POS.forEach((p, i) => {
+    const [x, y] = pts[i], flare = i === 0 || i === 4, me = S.who === p;
+    const stance = me ? S.how : 'glow';
+    // Halo: glowing members pulse in step and shine brighter as more leaks.
+    if (stance === 'glow') {
+      el('circle', {cx: x, cy: y, r: R * (2 + 1.1 * leak), fill: flare ? 'url(#gF)' : 'url(#gT)',
+        class: 'pulse', style: `animation-delay:${-i * 0.06}s`}, halos);
+    } else if (stance === 'lantern') {
+      el('circle', {cx: x, cy: y, r: R * 2.7, fill: 'url(#gL)'}, halos);
+    } else if (stance === 'echo') {
+      el('circle', {cx: x, cy: y, r: R * (2 + 0.66 * leak), fill: 'url(#gE)', class: 'loop'}, halos);
+    }
+
+    const g = el('g', {class: 'm', tabindex: 0, role: 'button', 'aria-pressed': me,
+      'aria-label': `${NAME[p]}${me ? `, ${STANCE[S.how].verb}` : ''}. Make this member the refuser.`}, svg);
+    el('circle', {cx: x, cy: y, r: R + 12, fill: 'transparent'}, g);
+    el('circle', {class: 'ring', cx: x, cy: y, r: R + 6, fill: 'none', stroke: '#fff', 'stroke-opacity': 0}, g);
+    const core = {
+      glow: {fill: flare ? '#f4e2b8' : '#7ff5e3', stroke: 'none'},
+      dark: {fill: '#030e13', stroke: '#338ced'},
+      lantern: {fill: '#ffb27f', stroke: '#e76624'},
+      echo: {fill: '#a8f0de', stroke: '#00a888'},
+    }[stance];
+    el('circle', {cx: x, cy: y, r: R, fill: core.fill, stroke: core.stroke, 'stroke-width': 3}, g);
+    if (stance === 'dark') {
+      el('circle', {cx: x, cy: y, r: R + 7, fill: 'none', stroke: '#338ced', 'stroke-width': 1.5,
+        'stroke-dasharray': '3 4', opacity: 0.8}, g);
+    }
+    if (me) {
+      txt(svg, x, y + R + 24, `${NAME[p]} ${STANCE[S.how].verb}`, {'text-anchor': 'middle', class: 'b'});
+    } else if (flare) {
+      txt(svg, x, y - R - 12, i === 0 ? 'head Flare' : 'tail Flare', {'text-anchor': 'middle', class: 'ax'});
+    }
+    const choose = () => { S.who = p; render(); };
+    g.addEventListener('click', choose);
+    g.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); }
+    });
+  });
+
+  // Hunters lurk at the edges, more of them as the rate rises.
+  const HUNT = [[0.07, 0.2], [0.13, 0.86], [0.58, 0.1], [0.66, 0.9], [0.03, 0.55]];
+  const count = [0, 1, 2, 3, 5][S.rate];
+  for (let h = 0; h < count; h++) {
+    const x = HUNT[h][0] * W, y = HUNT[h][1] * H;
+    const deg = Math.atan2(cy - y, cx - x) * 180 / Math.PI;
+    el('path', {d: 'M12 0 L-9 -8 L-4 0 L-9 8 Z', fill: '#ff5a52', opacity: 0.9,
+      transform: `translate(${x} ${y}) rotate(${deg})`}, svg);
+    if (h === 0) txt(svg, x + 16, y - 10, 'hunter', {fill: '#ff8a84'});
+  }
+}
+
+function caption() {
+  const how = STANCE[S.how].verb;
+  const who = S.who === 'any' ? `Each member in turn ${how}, pooled over all five` : `${NAME[S.who]} ${how}`;
+  const body = S.body === 'chain' ? 'a chain' : 'free swimmers';
+  const rate = RATES[S.rate] === 0 ? 'calm water' : `${RATES[S.rate]} hunter${RATES[S.rate] === 1 ? '' : 's'} a minute`;
+  $('cap').textContent = `${who}. In ${body}, ${rate}, leak ${LEAKS[S.leak]}.`;
+}
+
+// ---------------------------------------------------------------- key figures
+
+function drawFigures() {
+  for (const o of KEY4) {
+    const box = $(`f-${o}`), spec = OUT[o], e = ready ? cost(o) : null;
+    const [word, colour] = verdict(e, spec);
+    box.querySelector('.v').textContent = e && isFinite(e.c) ? sgn(e.c * spec.k, spec.dp) : '–';
+    const w = box.querySelector('.w');
+    w.textContent = ready ? word : '';
+    w.style.setProperty('--c', colour);
+    box.querySelector('.s').textContent = e ? `${interval(e, spec)}. With everyone glowing: ${baseline(e, spec)}.` : '';
+  }
+}
+
+// ---------------------------------------------------------------- heat maps
+
+function drawMaps() {
+  const o = S.map, spec = OUT[o], dir = spec.dir || 1;
+  let max = 0;
+  for (const s of STANCES) for (let li = 0; li < 5; li++) for (let ri = 0; ri < 5; ri++) {
+    const e = cost(o, S.who, s.id, li, ri);
+    if (e && isFinite(e.c)) max = Math.max(max, Math.abs(e.c));
+  }
+  max = max || 1;
+  const svgs = $('maps').querySelectorAll('svg');
+  STANCES.forEach((s, si) => drawHeat(svgs[si], s, spec, dir, max));
+
+  const words = spec.dir === 0 ? ['Lower', 'Higher'] : ['Worse', 'Better'];
+  const sc = $('scale');
+  sc.replaceChildren();
+  const a = document.createElement('span'); a.textContent = words[0];
+  const g = document.createElement('span'); g.className = 'g';
+  g.style.background = `linear-gradient(90deg, rgb(${BAD}), rgb(${MID}), rgb(${GOOD}))`;
+  const b = document.createElement('span'); b.textContent = words[1];
+  const m = document.createElement('span'); m.textContent = `(full colour: ±${num(max * spec.k, spec.dp)} ${spec.unit})`;
+  sc.append(a, g, b, m);
+
+  const rows = [];
+  for (let li = 4; li >= 0; li--) for (let ri = 0; ri < 5; ri++) {
+    rows.push([`${LEAKS[li]}`, `${RATES[ri]}`, ...STANCES.map(s => cell(cost(o, S.who, s.id, li, ri), spec))]);
+  }
+  table('map-t', ['Leak', 'Hunters a minute', ...STANCES.map(s => s.label)], rows);
+}
+
+function drawHeat(svg, stance, spec, dir, max) {
+  const W = svg.clientWidth || 260, L = 42, T = 32, Rp = 4;
+  const cw = (W - L - Rp) / 5, ch = Math.min(cw, 46), H = T + ch * 5 + 46;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  el('line', {x1: L, x2: L + 18, y1: 14, y2: 14, stroke: stance.c, 'stroke-width': 3, 'stroke-linecap': 'round'}, svg);
+  txt(svg, L + 26, 19, stance.label, {class: 'b'});
+  for (let li = 0; li < 5; li++) for (let ri = 0; ri < 5; ri++) {
+    const e = cost(S.map, S.who, stance.id, li, ri);
+    const t = e && isFinite(e.c) ? e.c * dir / max : NaN;
+    const x = L + ri * cw, y = T + (4 - li) * ch;
+    const r = el('rect', {x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 4, fill: heatColour(t), style: 'cursor:pointer'}, svg);
+    if (e && cw >= 36) {
+      txt(svg, x + cw / 2, y + ch / 2 + 4.5, sgn(e.c * spec.k, spec.cdp),
+        {'text-anchor': 'middle', fill: inkOn(t), 'pointer-events': 'none'});
+    }
+    if (li === S.leak && ri === S.rate) {
+      el('rect', {x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, rx: 4, fill: 'none',
+        stroke: '#e4f3f2', 'stroke-width': 2.5, 'pointer-events': 'none'}, svg);
+    }
+    hover(r, () => {
+      const [word] = verdict(e, spec);
+      return e ? [
+        [`Leak ${LEAKS[li]} · ${RATES[ri]} hunters a minute`, 'd'],
+        [stance.label, '', stance.c],
+        [`${sgn(e.c * spec.k, spec.dp)} ${spec.unit}`, 's'],
+        [`${word}. ${interval(e, spec)}`],
+        [`With everyone glowing: ${baseline(e, spec)}`, 'd'],
+        ['Tap to set this sea', 'd'],
+      ] : [['No data']];
+    });
+    r.addEventListener('click', () => { S.leak = li; S.rate = ri; render(); });
+  }
+  RATES.forEach((v, ri) => txt(svg, L + ri * cw + cw / 2, T + 5 * ch + 17, String(v), {'text-anchor': 'middle', class: 'ax'}));
+  txt(svg, L + 2.5 * cw, T + 5 * ch + 38, 'hunters a minute', {'text-anchor': 'middle', class: 'ax'});
+  LEAKS.forEach((v, li) => txt(svg, L - 8, T + (4 - li) * ch + ch / 2 + 4.5, String(v), {'text-anchor': 'end', class: 'ax'}));
+  txt(svg, 12, T + 2.5 * ch, 'leak', {'text-anchor': 'middle', class: 'ax', transform: `rotate(-90 12 ${T + 2.5 * ch})`});
+}
+
+// ---------------------------------------------------------------- dot plots
+
+// One row per item, one dot and 95% whisker per stance.
+function dotPlot(svg, {title, rows, get, spec, mark}) {
+  const W = svg.clientWidth || 320, L = Math.min(132, W * 0.36), T = 34, Rp = 14, rh = 32;
+  const H = T + rows.length * rh + 34;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  txt(svg, 0, 18, title, {class: 'b'});
+
+  const vals = [];
+  for (const r of rows) for (const s of STANCES) {
+    const e = get(r.key, s.id);
+    if (e && isFinite(e.c)) vals.push(e.lo * spec.k, e.hi * spec.k);
+  }
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+  if (hi - lo < 1e-9) { lo = -1; hi = 1; }
+  const pad = (hi - lo) * 0.06;
+  lo -= pad; hi += pad;
+  const X = v => L + (v - lo) / (hi - lo) * (W - L - Rp);
+  const yEnd = T + rows.length * rh;
+
+  for (const v of ticks(lo, hi, W < 420 ? 3 : 5)) {
+    el('line', {x1: X(v), x2: X(v), y1: T, y2: yEnd, stroke: v === 0 ? '#5d7f8a' : '#1a3540', 'stroke-width': v === 0 ? 1.5 : 1}, svg);
+    txt(svg, X(v), yEnd + 18, tickLabel(v), {'text-anchor': 'middle', class: 'ax'});
+  }
+  rows.forEach((r, i) => {
+    const y = T + i * rh + rh / 2;
+    if (r.key === mark) el('rect', {x: 0, y: T + i * rh + 1, width: W, height: rh - 2, rx: 5, fill: '#ffffff', 'fill-opacity': 0.07}, svg);
+    txt(svg, L - 12, y + 4.5, r.label, {'text-anchor': 'end', class: r.key === mark ? 'b' : ''});
+    STANCES.forEach((s, j) => {
+      const e = get(r.key, s.id);
+      if (!e || !isFinite(e.c)) return;
+      const yy = y + (j - 1) * 8;
+      el('line', {x1: X(e.lo * spec.k), x2: X(e.hi * spec.k), y1: yy, y2: yy, stroke: s.c, 'stroke-width': 2, 'stroke-linecap': 'round'}, svg);
+      el('circle', {cx: X(e.c * spec.k), cy: yy, r: s.id === S.how ? 5.5 : 4.5, fill: s.c, stroke: '#061820', 'stroke-width': 1.5}, svg);
+      const hit = el('circle', {cx: X(e.c * spec.k), cy: yy, r: 11, fill: 'transparent'}, svg);
+      hover(hit, () => [
+        [r.label, 'd'], [s.label, '', s.c],
+        [`${sgn(e.c * spec.k, spec.dp)} ${spec.unit}`, 's'],
+        [`${verdict(e, spec)[0]}. ${interval(e, spec)}`],
+        [`With everyone glowing: ${baseline(e, spec)}`, 'd'],
+      ]);
+    });
+    if (i === 0 && r.key === 'any') el('line', {x1: 0, x2: W, y1: T + rh, y2: T + rh, stroke: '#2a4b57', 'stroke-dasharray': '3 4'}, svg);
+  });
+}
+
+function drawPositions() {
+  const svgs = $('pos').querySelectorAll('svg'), rows = ['any', ...POS].map(p => ({key: p, label: NAME[p]}));
+  KEY4.forEach((o, i) => dotPlot(svgs[i], {
+    title: `${OUT[o].label} (${OUT[o].unit})`, rows, spec: OUT[o], mark: S.who,
+    get: (who, how) => cost(o, who, how),
+  }));
+  const body = [];
+  for (const r of rows) for (const s of STANCES) {
+    body.push([`${r.label}, ${s.label.toLowerCase()}`, ...KEY4.map(o => cell(cost(o, r.key, s.id), OUT[o]))]);
+  }
+  table('pos-t', ['Refusal', ...KEY4.map(o => `${OUT[o].label} (${OUT[o].unit})`)], body);
+}
+
+function drawChannels() {
+  const o = S.chO, spec = OUT[o], key = (b, how) => [S.chR, b, S.who, how, o].join('|');
+  const rows = BLIND.filter(b => CH.has(key(b.key, 'dark')));
+  dotPlot($('ch'), {title: `${spec.label} (${spec.unit})`, rows, spec, mark: 'none',
+    get: (b, how) => CH.get(key(b, how))});
+  $('ch-n').textContent = `A chain at leak 1, 200 seas. ${S.who === 'any' ? 'Pooled over all five members' : `${NAME[S.who]} refuses`}, as chosen above.${S.chR === 0 ? ' Alarm needs a hunter, so it is not blinded in calm water.' : ''}`;
+  table('ch-t', ['Channel', ...STANCES.map(s => s.label)],
+    rows.map(b => [b.label, ...STANCES.map(s => cell(CH.get(key(b.key, s.id)), spec))]));
+}
+
+// ---------------------------------------------------------------- time series
+
+function drawTrace() {
+  const svg = $('ts'), W = svg.clientWidth || 640, spec = TRACE[S.tsM];
+  const L = 56, Rp = 16, T1 = 26, h1 = 120, T2 = T1 + h1 + 58, h2 = 230, H = T2 + h2 + 42;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  const get = st => TR.get([S.body, S.tsR, st, S.tsM].join('|'));
+  const base = get('glow');
+  if (!base) return;
+  const t = base.t, tmax = t[t.length - 1];
+  const X = v => L + v / tmax * (W - L - Rp);
+
+  // One panel: a title, a y-scale fitted to its series, and gridlines.
+  function panel(top, h, title, series) {
+    const vals = [0];
+    for (const s of series) for (let i = 0; i < t.length; i++) {
+      for (const v of [s.v[i], s.lo[i], s.hi[i]]) if (isFinite(v)) vals.push(v * spec.k);
+    }
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.06;
+    lo -= pad; hi += pad;
+    const Y = v => top + h - (v - lo) / (hi - lo) * h;
+    txt(svg, 0, top - 12, title, {class: 'b'});
+    for (const v of ticks(lo, hi, 4)) {
+      el('line', {x1: L, x2: W - Rp, y1: Y(v), y2: Y(v), stroke: v === 0 ? '#5d7f8a' : '#1a3540'}, svg);
+      txt(svg, L - 8, Y(v) + 4.5, tickLabel(v), {'text-anchor': 'end', class: 'ax'});
+    }
+    for (const s of series) {
+      if (s.band) {
+        let d = '';
+        for (let i = 0; i < t.length; i++) d += `${i ? 'L' : 'M'}${X(t[i]).toFixed(1)} ${Y(s.hi[i] * spec.k).toFixed(1)}`;
+        for (let i = t.length - 1; i >= 0; i--) d += `L${X(t[i]).toFixed(1)} ${Y(s.lo[i] * spec.k).toFixed(1)}`;
+        el('path', {d: d + 'Z', fill: s.c, 'fill-opacity': 0.16}, svg);
+      }
+      let d = '';
+      for (let i = 0; i < t.length; i++) d += `${i ? 'L' : 'M'}${X(t[i]).toFixed(1)} ${Y(s.v[i] * spec.k).toFixed(1)}`;
+      el('path', {d, fill: 'none', stroke: s.c, 'stroke-width': 2, 'stroke-linejoin': 'round'}, svg);
+    }
+  }
+  const refusals = STANCES.map(s => ({...get(s.id), c: s.c, band: true, s}));
+  panel(T1, h1, `Everyone glowing (${spec.base})`, [{...base, c: BASE_C}]);
+  panel(T2, h2, `Change when one member refuses (${spec.unit})`, refusals);
+  for (let v = 0; v <= tmax; v += 25) txt(svg, X(v), T2 + h2 + 20, String(v), {'text-anchor': 'middle', class: 'ax'});
+  txt(svg, W - Rp, T2 + h2 + 38, 'time (s)', {'text-anchor': 'end', class: 'ax'});
+
+  // Crosshair: snaps to the nearest sample and reads every series there.
+  const hair = el('line', {y1: T1, y2: T2 + h2, stroke: '#e4f3f2', 'stroke-opacity': 0.6, visibility: 'hidden'}, svg);
+  const pad = el('rect', {x: L, y: T1, width: W - L - Rp, height: T2 + h2 - T1, fill: 'transparent'}, svg);
+  const read = ev => {
+    const box = svg.getBoundingClientRect(), px = (ev.clientX - box.left) * W / box.width;
+    const i = Math.max(0, Math.min(t.length - 1, Math.round((px - L) / (W - L - Rp) * (t.length - 1))));
+    hair.setAttribute('x1', X(t[i])); hair.setAttribute('x2', X(t[i]));
+    hair.setAttribute('visibility', 'visible');
+    showTip(ev, [
+      [`${t[i]} s`, 'd'],
+      [`Everyone glowing: ${num(base.v[i] * spec.k, spec.dp)} ${spec.base}`, '', BASE_C],
+      ...refusals.map(r => [`${r.s.label}: ${sgn(r.v[i] * spec.k, spec.dp)} ${spec.unit}`, '', r.c]),
+    ]);
+  };
+  pad.addEventListener('pointermove', read);
+  pad.addEventListener('pointerdown', read);
+  pad.addEventListener('pointerleave', () => { hair.setAttribute('visibility', 'hidden'); hideTip(); });
+
+  const rows = [];
+  for (let i = 0; i < t.length; i += 10) {
+    rows.push([`${t[i]} s`, num(base.v[i] * spec.k, spec.dp), ...refusals.map(r => sgn(r.v[i] * spec.k, spec.dp))]);
+  }
+  table('ts-t', ['Time', `Everyone glowing (${spec.base})`, ...STANCES.map(s => `${s.label} (${spec.unit})`)], rows);
+}
+
+// ---------------------------------------------------------------- controls
+
+function syncControls() {
+  document.querySelectorAll('.seg[data-k]').forEach(g => {
+    for (const b of g.querySelectorAll('button')) b.setAttribute('aria-pressed', String(S[g.dataset.k]) === b.dataset.v);
+  });
+  $('rate').value = S.rate; $('rate-v').textContent = RATES[S.rate];
+  $('leak').value = S.leak; $('leak-v').textContent = LEAKS[S.leak];
+  $('mapo').value = S.map; $('cho').value = S.chO;
+}
+
+function render() {
+  hideTip();  // the marks under it are about to be replaced
+  syncControls();
+  caption();
+  drawSea();
+  drawFigures();
+  if (!ready) return;
+  drawMaps();
+  drawPositions();
+  drawTrace();
+  drawChannels();
+}
+
+document.querySelectorAll('.seg[data-k]').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  S[g.dataset.k] = g.dataset.num ? Number(b.dataset.v) : b.dataset.v;
+  render();
+}));
+for (const id of ['rate', 'leak']) $(id).addEventListener('input', e => { S[id] = Number(e.target.value); render(); });
+$('mapo').replaceChildren(...Object.entries(OUT).map(([k, o]) => new Option(`${o.label} (${o.unit || 'light'})`, k)));
+$('cho').replaceChildren(...KEY4.map(k => new Option(`${OUT[k].label} (${OUT[k].unit})`, k)));
+$('mapo').addEventListener('change', e => { S.map = e.target.value; render(); });
+$('cho').addEventListener('change', e => { S.chO = e.target.value; render(); });
+
+// Redraw on width changes only (drawing changes heights, which must not loop).
+let lastW = 0, frame = 0;
+const resizer = new ResizeObserver(() => {
+  const w = document.documentElement.clientWidth;
+  if (w === lastW) return;
+  lastW = w;
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(render);
+});
+
+// ---------------------------------------------------------------- data
+
+async function fetchText(url, tick) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} (${res.status})`);
+  if (!res.body) { const s = await res.text(); tick(s.length); return s; }
+  const reader = res.body.getReader(), parts = [];
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    parts.push(value);
+    tick(value.length);
+  }
+  return new Blob(parts).text();
+}
+function csv(text) {
+  const lines = text.trim().split(/\r?\n/), head = lines[0].split(',');
+  return lines.slice(1).map(l => {
+    const v = l.split(','), o = {};
+    head.forEach((h, i) => { o[h] = v[i]; });
+    return o;
+  });
+}
+const est = r => ({b: +r.baseline, c: +r.cost, lo: +r.cost_low, hi: +r.cost_high, n: +r.seeds});
+
+async function load() {
+  const status = $('status');
+  let bytes = 0;
+  const tick = n => { bytes += n; status.textContent = `Loading the results… ${(bytes / 1e6).toFixed(1)} MB`; };
+  try {
+    const [danger, channels, traces] = await Promise.all(
+      ['data/danger_costs.csv', 'data/channels_costs.csv', 'data/journey_traces.csv'].map(u => fetchText(u, tick)));
+    for (const r of csv(danger)) D.set(kD(r.body, +r.leak, +r.hunter_rate, r.refuser, r.stance, r.outcome), est(r));
+    for (const r of csv(channels)) CH.set([+r.hunter_rate, r.blind, r.refuser, r.stance, r.outcome].join('|'), est(r));
+    for (const r of csv(traces)) {
+      const k = [r.body, +r.hunter_rate, r.stance, r.metric].join('|');
+      let s = TR.get(k);
+      if (!s) TR.set(k, s = {t: [], v: [], lo: [], hi: []});
+      s.t.push(+r.t); s.v.push(+r.value); s.lo.push(+r.low); s.hi.push(+r.high);
+    }
+    ready = true;
+    status.textContent = '';
+    status.style.display = 'none';
+    render();
+  } catch (err) {
+    status.className = 'err';
+    status.textContent = `Couldn’t load ${err.message}. If you opened this file directly, serve the folder instead: uv run python -m http.server, then open /explorer.html.`;
+  }
+}
+
+function start(saved) {
+  if (saved && typeof saved === 'object') {
+    for (const k in VALID) if (VALID[k].includes(saved[k])) S[k] = saved[k];
+  }
+  render();
+  resizer.observe(document.documentElement);
+  load();
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => S);
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>

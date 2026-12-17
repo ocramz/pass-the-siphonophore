@@ -82,6 +82,19 @@ uv run mypy                  # strict typing
 Every result is deterministic. A seed fixes every random number a run draws
 (`glowsim/noise.py`), so rerunning reproduces the CSVs exactly.
 
+### Exploring the results in a browser
+
+`explorer.html` is an interactive page over the same results. Choose who
+refuses and how, set the body, the hunters and the leak, and read the costs,
+heat maps, position plots, time series, channel knock-outs and movies. It reads
+`data/*.csv` and `movies/` from this folder, so serve the folder instead of
+opening the file directly:
+
+```sh
+uv run python -m http.server 8000
+# then open http://localhost:8000/explorer.html
+```
+
 ## The model
 
 Everything is in `src/glowsim/`, and `model.py` explains the order of each step
@@ -312,6 +325,7 @@ refusing-to-glow/
 │   ├── movie.py       side-by-side movies via Pillow and ffmpeg
 │   └── cli.py         the `glowsim` command
 ├── tests/test_model.py
+├── explorer.html      interactive page over data/ and movies/
 ├── data/              study results (CSV)
 ├── figures/           PNG figures
 └── movies/            MP4 movies and a PNG poster for each
