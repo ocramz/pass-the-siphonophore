@@ -1,9 +1,10 @@
-"""Paired runs: the same sea, with and without one member refusing to glow.
+"""Paired runs: the same sea, with and without members refusing to glow.
 
-A *variant* says which member refuses and how. Every variant is run on every
-seed, and every seed is also run with the whole colony glowing (the baseline).
-Because paired runs share all their random numbers, the per-seed difference
-``variant - baseline`` is the cost of that one refusal in that one sea.
+A *variant* says which members refuse and how: usually one member, but the
+colony study also runs groups, up to the whole colony. Every variant is run on
+every seed, and every seed is also run with the whole colony glowing (the
+baseline). Because paired runs share all their random numbers, the per-seed
+difference ``variant - baseline`` is the cost of that refusal in that one sea.
 """
 
 from __future__ import annotations
@@ -28,23 +29,42 @@ Scalar = TypeVar("Scalar", bound=np.generic)
 
 @dataclass(frozen=True)
 class Variant:
-    """One member (``refuser``) taking one ``stance``; everyone else glows."""
+    """Some members (``refusers``) take one ``stance``; everyone else glows.
 
-    refuser: int | None
+    The baseline has no refusers. A single refusal is made with :meth:`one`.
+    """
+
+    refusers: tuple[int, ...]  # distinct members, in order
     stance: Stance
+
+    def __post_init__(self) -> None:
+        if tuple(sorted(set(self.refusers))) != self.refusers:
+            raise ValueError(f"refusers must be distinct and in order, not {self.refusers}")
+
+    @classmethod
+    def one(cls, member: int, stance: Stance) -> Variant:
+        """A single member refusing."""
+        return cls((member,), stance)
 
     @property
     def is_baseline(self) -> bool:
-        return self.refuser is None
+        return not self.refusers
+
+    @property
+    def refuser(self) -> int | None:
+        """The refusing member of a single refusal, or ``None`` for the baseline."""
+        if len(self.refusers) > 1:
+            raise ValueError(f"a group refusal has no single refuser: {self.refusers}")
+        return self.refusers[0] if self.refusers else None
 
     def label(self, roles: Sequence[Role]) -> str:
-        if self.refuser is None:
+        if self.is_baseline:
             return "all glow"
-        return f"{position_name(self.refuser, roles)} {self.stance}"
+        return f"{group_name(self.refusers, roles)} {self.stance}"
 
 
 #: Everyone glows.
-BASELINE = Variant(None, Stance.GLOW)
+BASELINE = Variant((), Stance.GLOW)
 
 
 def position_name(member: int, roles: Sequence[Role]) -> str:
@@ -55,9 +75,16 @@ def position_name(member: int, roles: Sequence[Role]) -> str:
     return f"thruster {member}"
 
 
+def group_name(members: Sequence[int], roles: Sequence[Role]) -> str:
+    """A readable name for a group: ``everyone``, or names joined by ``+``."""
+    if len(members) == len(roles):
+        return "everyone"
+    return " + ".join(position_name(m, roles) for m in members)
+
+
 def variants_for(stances: Sequence[Stance], refusers: Sequence[int]) -> tuple[Variant, ...]:
     """The baseline followed by every (refuser, stance) combination."""
-    return (BASELINE, *(Variant(r, s) for r in refusers for s in stances))
+    return (BASELINE, *(Variant.one(r, s) for r in refusers for s in stances))
 
 
 @dataclass
@@ -115,8 +142,7 @@ def run_paired(
     # Run r is variant r // S on seed r % S.
     codes = np.full((n_var, p.members), CODE[Stance.GLOW], dtype=np.int64)
     for v, variant in enumerate(variants):
-        if variant.refuser is not None:
-            codes[v, variant.refuser] = CODE[variant.stance]
+        codes[v, list(variant.refusers)] = CODE[variant.stance]
     stances = np.repeat(codes, n_seed, axis=0)
     seed_index = np.tile(np.arange(n_seed), n_var)
 

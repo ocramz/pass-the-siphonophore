@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import csv
 import gzip
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib
@@ -349,51 +350,50 @@ def channels(data: Path, out: Path) -> None:
 # --------------------------------------------------------------- danger map
 
 
-def danger_map(data: Path, out: Path) -> None:
-    """Cost to the others and gain to the refuser over hunter rate and leak strength."""
-    rows = select(load(data / "danger_costs.csv"), refuser="any")
-    rates = sorted({num(r, "hunter_rate") for r in rows})
-    leaks = sorted({num(r, "leak") for r in rows})
-    # The two "other four" columns share one colour scale, the two "refuser" columns another.
-    columns = (
-        ("chain", "others_sheltered", "Chain: the other four\n(members sheltered)", 1.0),
-        ("free", "others_sheltered", "Free swimmers: the other four\n(members sheltered)", 1.0),
-        ("chain", "refuser_sheltered", "Chain: the refuser\n(chance sheltered, points)", 100.0),
-        (
-            "free",
-            "refuser_sheltered",
-            "Free swimmers: the refuser\n(chance sheltered, points)",
-            100.0,
-        ),
-    )
+@dataclass(frozen=True)
+class MapColumn:
+    """One column of a grid of cost maps."""
 
-    def grid(body: str, stance: str, outcome: str, scale: float) -> FloatArray:
-        values = np.full((len(leaks), len(rates)), np.nan)
-        for row in select(rows, body=body, stance=stance, outcome=outcome):
-            i, j = leaks.index(num(row, "leak")), rates.index(num(row, "hunter_rate"))
-            values[i, j] = num(row, "cost") * scale
-        return values
+    title: str
+    scale: str  # columns with the same scale share one colour scale and one colour bar
+    digits: int  # decimals in the cell labels
 
+
+def _cost_maps(
+    values: Sequence[Sequence[FloatArray]],
+    row_labels: Sequence[str],
+    columns: Sequence[MapColumn],
+    bars: Mapping[str, str],
+    rates: Sequence[float],
+    leaks: Sequence[float],
+    title: str,
+    subtitle: str,
+    out: Path,
+) -> None:
+    """A grid of leak-by-hunter-rate maps, coloured red (worse) to blue (better).
+
+    ``values[r][c]`` is the (leak, rate) grid of row ``r``, column ``c``. ``bars``
+    labels the colour bar of each scale; the columns of one scale must be adjacent.
+    """
     # One symmetric colour scale per kind of outcome, so equal colours mean equal amounts.
-    limits = {}
-    for outcome, scale in (("others_sheltered", 1.0), ("refuser_sheltered", 100.0)):
-        biggest = max(
-            np.nanmax(np.abs(grid(body, stance, outcome, scale)))
-            for body in ("chain", "free")
-            for stance in STANCES
-        )
-        limits[outcome] = biggest
+    limits: dict[str, float] = {}
+    for c, column in enumerate(columns):
+        biggest = max(float(np.nanmax(np.abs(grid))) for grid in (row[c] for row in values))
+        limits[column.scale] = max(limits.get(column.scale, 0.0), biggest, 1e-9)
 
-    fig, axes = plt.subplots(len(STANCES), len(columns), figsize=(13, 11.5))
-    fig.subplots_adjust(left=0.1, right=0.98, top=0.88, bottom=0.14, wspace=0.25, hspace=0.3)
+    fig, axes = plt.subplots(
+        len(row_labels), len(columns), figsize=(13, 0.6 + 3.65 * len(row_labels)), squeeze=False
+    )
+    top = 1.0 - 1.35 / fig.get_figheight()
+    # Room at the bottom for the colour bars and their two-line labels, in inches.
+    bottom = 1.6 / fig.get_figheight()
+    fig.subplots_adjust(left=0.1, right=0.98, top=top, bottom=bottom, wspace=0.25, hspace=0.3)
     images = {}
-    for r, stance in enumerate(STANCES):
-        for c, (body, outcome, title, scale) in enumerate(columns):
-            ax = axes[r, c]
-            values = grid(body, stance, outcome, scale)
-            limit = limits[outcome]
+    for r, label in enumerate(row_labels):
+        for c, column in enumerate(columns):
+            ax, grid, limit = axes[r, c], values[r][c], limits[column.scale]
             image = ax.imshow(
-                values,
+                grid,
                 origin="lower",
                 cmap=COST_MAP,
                 aspect="auto",
@@ -401,12 +401,12 @@ def danger_map(data: Path, out: Path) -> None:
             )
             for i in range(len(leaks)):
                 for j in range(len(rates)):
-                    v = values[i, j]
+                    v = grid[i, j]
                     shade = abs(v) / limit > 0.55
                     ax.text(
                         j,
                         i,
-                        _signed(v, 2 if scale == 1.0 else 0),
+                        _signed(v, column.digits),
                         ha="center",
                         va="center",
                         fontsize=7.5,
@@ -418,38 +418,250 @@ def danger_map(data: Path, out: Path) -> None:
             for spine in ax.spines.values():
                 spine.set_visible(False)
             if r == 0:
-                ax.set_title(title, loc="left", fontsize=9.5)
+                ax.set_title(column.title, loc="left", fontsize=9.5)
             if c == 0:
-                ax.set_ylabel(f"one member {STANCE_NAME[stance]}\n\nleak strength", color=INK)
-            if r == len(STANCES) - 1:
+                ax.set_ylabel(f"{label}\n\nleak strength", color=INK)
+            if r == len(row_labels) - 1:
                 ax.set_xlabel("hunters per minute")
-            images[outcome] = image
+            images[column.scale] = image
 
-    # One colour bar under each pair of columns that shares a scale.
-    for (outcome, label), (left, right) in zip(
-        (
-            ("others_sheltered", "the other four: change in members sheltered"),
-            ("refuser_sheltered", "the refuser: change in chance sheltered (points)"),
-        ),
-        ((axes[-1, 0], axes[-1, 1]), (axes[-1, 2], axes[-1, 3])),
-        strict=True,
-    ):
+    # One colour bar under each run of columns that shares a scale.
+    for scale, bar_label in bars.items():
+        shared = [c for c, column in enumerate(columns) if column.scale == scale]
+        left, right = axes[-1, shared[0]], axes[-1, shared[-1]]
         x0, x1 = left.get_position().x0, right.get_position().x1
-        cax = fig.add_axes((x0, 0.055, x1 - x0, 0.012))
-        bar = fig.colorbar(images[outcome], cax=cax, orientation="horizontal")
+        height = fig.get_figheight()
+        cax = fig.add_axes((x0, 0.72 / height, x1 - x0, 0.14 / height))
+        bar = fig.colorbar(images[scale], cax=cax, orientation="horizontal")
         bar.outline.set_visible(False)
         bar.set_label(
-            f"{label}\nred: worse off than if everyone glowed  ·  blue: better off", color=INK_2
+            f"{bar_label}\nred: worse off than if everyone glowed  ·  blue: better off", color=INK_2
         )
-    _header(
-        fig,
+    _header(fig, title, subtitle, legend=False)
+    fig.savefig(out)
+    plt.close(fig)
+
+
+def _grid(
+    rows: Sequence[Row], leaks: Sequence[float], rates: Sequence[float], scale: float
+) -> FloatArray:
+    """Cost rows of one series laid out as a (leak, rate) grid."""
+    values = np.full((len(leaks), len(rates)), np.nan)
+    for row in rows:
+        i, j = leaks.index(num(row, "leak")), rates.index(num(row, "hunter_rate"))
+        values[i, j] = num(row, "cost") * scale
+    return values
+
+
+def danger_map(data: Path, out: Path) -> None:
+    """Cost to the others and gain to the refuser over hunter rate and leak strength."""
+    rows = select(load(data / "danger_costs.csv"), refuser="any")
+    rates = sorted({num(r, "hunter_rate") for r in rows})
+    leaks = sorted({num(r, "leak") for r in rows})
+    # The two "other four" columns share one colour scale, the two "refuser" columns another.
+    plan = (
+        ("chain", "others_sheltered", 1.0, "Chain: the other four\n(members sheltered)"),
+        ("free", "others_sheltered", 1.0, "Free swimmers: the other four\n(members sheltered)"),
+        ("chain", "refuser_sheltered", 100.0, "Chain: the refuser\n(chance sheltered, points)"),
+        (
+            "free",
+            "refuser_sheltered",
+            100.0,
+            "Free swimmers: the refuser\n(chance sheltered, points)",
+        ),
+    )
+    values = [
+        [
+            _grid(select(rows, body=body, stance=stance, outcome=outcome), leaks, rates, scale)
+            for body, outcome, scale, _ in plan
+        ]
+        for stance in STANCES
+    ]
+    columns = [
+        MapColumn(title, outcome, 2 if scale == 1.0 else 0) for _, outcome, scale, title in plan
+    ]
+    _cost_maps(
+        values,
+        [f"one member {STANCE_NAME[s]}" for s in STANCES],
+        columns,
+        {
+            "others_sheltered": "the other four: change in members sheltered",
+            "refuser_sheltered": "the refuser: change in chance sheltered (points)",
+        },
+        rates,
+        leaks,
         "Where darkness pays, and for whom",
         "Paired cost of one refusal (one member at random), by hunter rate and how much light "
         "leaks. 200 seas per cell.",
+        out,
+    )
+
+
+# ------------------------------------------------------------- colony study
+
+#: Hunter rates as a light-to-deep red ramp; calm water is grey.
+RATE_COLOUR = {
+    "0.0": "#8a8a8a",
+    "0.5": "#f2a59e",
+    "1.0": "#e46a61",
+    "2.0": "#c2352d",
+    "4.0": "#7d1a15",
+}
+RATE_NAME = {"0.0": "calm water", "0.5": "0.5 hunters a minute", "1.0": "1", "2.0": "2", "4.0": "4"}
+BODY_NAME = {"chain": "A chain", "free": "Free swimmers"}
+
+
+def colony_how_many(data: Path, out: Path) -> None:
+    """Members sheltered and alive against how many members are dark, by hunter rate."""
+    rows = select(load(data / "colony_costs.csv"), leak="1.0", stance="dark")
+    plan = (
+        ("colony_sheltered", "Members alive and sheltered at the end"),
+        ("colony_alive", "Members alive at the end"),
+    )
+    fig, axes = plt.subplots(len(plan), 2, figsize=(11, 7.6), sharex=True)
+    for r, (outcome, label) in enumerate(plan):
+        for c, body in enumerate(("chain", "free")):
+            ax = axes[r, c]
+            for rate, colour in RATE_COLOUR.items():
+                series = sorted(
+                    select(rows, body=body, hunter_rate=rate, outcome=outcome),
+                    key=lambda row: int(row["count"]),
+                )
+                base = num(series[0], "baseline")
+                counts = [0, *(int(row["count"]) for row in series)]
+                level = [base, *(num(row, "refusal") for row in series)]
+                low = [base, *(base + num(row, "cost_low") for row in series)]
+                high = [base, *(base + num(row, "cost_high") for row in series)]
+                ax.fill_between(counts, low, high, color=colour, alpha=0.18, lw=0)
+                ax.plot(counts, level, color=colour, lw=2, marker="o", ms=4.5, mec="white", mew=1)
+            ax.set_ylim(-0.2, 5.2)
+            ax.set_xticks(range(6))
+            if r == 0:
+                ax.set_title(BODY_NAME[body], loc="left")
+            if c == 0:
+                ax.set_ylabel(label)
+            if r == len(plan) - 1:
+                ax.set_xlabel("members who go dark (averaged over which ones)")
+    handles = [
+        Line2D([], [], color=colour, lw=2, marker="o", ms=4.5) for colour in RATE_COLOUR.values()
+    ]
+    top = _header(
+        fig,
+        "When everyone goes dark, nobody is struck, and few get home",
+        "Paired with the all-glowing colony on the same 200 seas, at the default leak. "
+        "Bands: 95% intervals of the change.",
         legend=False,
     )
+    fig.legend(
+        handles,
+        [
+            RATE_NAME[rate] if rate in ("0.0", "0.5") else f"{RATE_NAME[rate]} a minute"
+            for rate in RATE_COLOUR
+        ],
+        loc="upper left",
+        bbox_to_anchor=(0.005, top + 0.08 / fig.get_figheight()),
+        ncol=len(handles),
+        handlelength=1.8,
+        columnspacing=1.6,
+        labelcolor=INK,
+    )
+    fig.tight_layout(rect=(0, 0, 1, top - 0.25 / fig.get_figheight()))
     fig.savefig(out)
     plt.close(fig)
+
+
+#: The three parties to one member's choice, and their colours.
+PARTIES = (
+    ("private", "the member who goes dark", "#6a4ce2"),
+    ("others", "everyone else", "#8a8a8a"),
+    ("colony", "the colony as a whole", INK),
+)
+
+
+def colony_choice(data: Path, out: Path, hunter_rate: str = "2.0") -> None:
+    """What one more member going dark does, for itself and for the rest, by how many are dark."""
+    rows = select(load(data / "colony_choice.csv"), leak="1.0", hunter_rate=hunter_rate)
+    columns = {"private": "private_gain", "others": "others_effect", "colony": "colony_effect"}
+    plan = (("alive", "Change in members alive"), ("sheltered", "Change in members sheltered"))
+    fig, axes = plt.subplots(len(plan), 2, figsize=(11, 7.6), sharex=True)
+    for r, (fate, label) in enumerate(plan):
+        for c, body in enumerate(("chain", "free")):
+            ax = axes[r, c]
+            series = sorted(
+                select(rows, body=body, fate=fate), key=lambda row: int(row["already_dark"])
+            )
+            already = [int(row["already_dark"]) for row in series]
+            for party, _, colour in PARTIES:
+                key = columns[party]
+                prefix = key.split("_")[0]
+                mean = [num(row, key) for row in series]
+                low = [num(row, f"{prefix}_low") for row in series]
+                high = [num(row, f"{prefix}_high") for row in series]
+                ax.fill_between(already, low, high, color=colour, alpha=0.15, lw=0)
+                ax.plot(already, mean, color=colour, lw=2, marker="o", ms=4.5, mec="white", mew=1)
+            _zero(ax)
+            ax.set_xticks(range(5))
+            if r == 0:
+                ax.set_title(BODY_NAME[body], loc="left")
+            if c == 0:
+                ax.set_ylabel(label)
+            if r == len(plan) - 1:
+                ax.set_xlabel("members already dark when one more joins them")
+    top = _header(
+        fig,
+        "Going dark always tempts a member to survive, and rarely to get home",
+        f"What one more member going dark changes, at {hunter_rate.rstrip('0').rstrip('.')} "
+        "hunters a minute and the default leak, averaged over who joins whom. 200 seas; "
+        "bands: 95% intervals.",
+        legend=False,
+    )
+    fig.legend(
+        [Line2D([], [], color=colour, lw=2, marker="o", ms=4.5) for _, _, colour in PARTIES],
+        [f"for {name}" for _, name, _ in PARTIES],
+        loc="upper left",
+        bbox_to_anchor=(0.005, top + 0.08 / fig.get_figheight()),
+        ncol=len(PARTIES),
+        handlelength=1.8,
+        columnspacing=1.6,
+        labelcolor=INK,
+    )
+    fig.tight_layout(rect=(0, 0, 1, top - 0.25 / fig.get_figheight()))
+    fig.savefig(out)
+    plt.close(fig)
+
+
+def colony_map(data: Path, out: Path) -> None:
+    """The whole colony refusing, against the whole colony glowing, over hunter rate and leak."""
+    rows = select(load(data / "colony_costs.csv"), count="5")
+    rates = sorted({num(r, "hunter_rate") for r in rows})
+    leaks = sorted({num(r, "leak") for r in rows})
+    plan = (
+        ("chain", "colony_sheltered", "Chain: members sheltered"),
+        ("free", "colony_sheltered", "Free swimmers: members sheltered"),
+        ("chain", "colony_alive", "Chain: members alive"),
+        ("free", "colony_alive", "Free swimmers: members alive"),
+    )
+    values = [
+        [
+            _grid(select(rows, body=body, stance=stance, outcome=outcome), leaks, rates, 1.0)
+            for body, outcome, _ in plan
+        ]
+        for stance in STANCES
+    ]
+    _cost_maps(
+        values,
+        ["everyone goes dark", "everyone carries a Lantern", "everyone loops an Echo"],
+        [MapColumn(title, outcome, 2) for _, outcome, title in plan],
+        {
+            "colony_sheltered": "change in members alive and sheltered at the end",
+            "colony_alive": "change in members alive at the end",
+        },
+        rates,
+        leaks,
+        "No sea where the whole colony refusing gets more of it home",
+        "The whole colony refusing, paired with the whole colony glowing on the same 200 seas.",
+        out,
+    )
 
 
 FIGURES: dict[str, Callable[[Path, Path], None]] = {
@@ -458,6 +670,9 @@ FIGURES: dict[str, Callable[[Path, Path], None]] = {
     "journey_positions.png": journey_positions,
     "channels.png": channels,
     "danger_map.png": danger_map,
+    "colony_how_many.png": colony_how_many,
+    "colony_choice.png": colony_choice,
+    "colony_map.png": colony_map,
 }
 
 

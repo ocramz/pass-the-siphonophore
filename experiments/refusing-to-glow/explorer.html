@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Refusing to glow</title>
-<meta name="claude:search" content="An interactive explorer for a toy simulation of a five-member glowing sea colony, asking what it costs when one member refuses to glow. Tap a member, pick how it refuses (going dark, carrying a lantern, looping an echo), set the hunters and how much light leaks, and read the paired costs, heat maps, dot plots, time series and side-by-side movies. Deep-sea, bioluminescent look; a simulation results explorer and dashboard.">
+<meta name="claude:search" content="An interactive explorer for a toy simulation of a five-member glowing sea colony, asking what it costs when one member refuses to glow. Tap a member, pick how it refuses (going dark, carrying a lantern, looping an echo), set the hunters and how much light leaks, and read the paired costs, heat maps, dot plots, time series and side-by-side movies. It also shows what happens when several members or the whole colony go dark together. Deep-sea, bioluminescent look; a simulation results explorer and dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
@@ -204,7 +204,30 @@ figcaption b{color:var(--ink)}
   </div>
 </section>
 
-<section class="band alt" id="mv-s">
+<section class="band alt" id="col-s">
+  <div class="wrap">
+    <h2>When everyone goes dark, nobody is struck, and few get home</h2>
+    <p>If going dark keeps a member safe, why wouldn’t the whole colony do it? Here every group of members goes dark together, from one to all five, averaged over which members they are. The whole colony carrying Lanterns or looping Echoes is shown alongside. Each is paired with the all-glowing colony on the same seas. Without anyone showing the way, the Thrusters wander, so a colony that hides from the hunter loses its way home.</p>
+    <p class="note" id="col-sea">For the sea chosen at the top: a chain, 2 hunters a minute, leak 1.</p>
+    <div class="key"><span><i style="--c:#7ff5e3"></i>Members alive and sheltered at the end</span><span><i style="--c:#f4e2b8"></i>Members alive at the end</span></div>
+    <svg id="col" aria-label="Members sheltered and alive against how many members go dark"></svg>
+    <p id="col-sum"></p>
+
+    <h3 style="margin-top:34px">Would each member choose the dark?</h3>
+    <p>What one more member going dark changes, by how many are dark already: for the member who joins them, for everyone else, and for the colony as a whole. A member is tempted where its own line is above zero. Where it is tempted and the colony’s line is below zero, going dark is a social dilemma: each choice pays for the one who makes it, and the colony that makes them all is worse off.</p>
+    <div class="bar">
+      <div class="seg" id="cf" data-k="cf" role="group" aria-label="Which fate">
+        <button data-v="alive">Alive at the end</button><button data-v="sheltered">Sheltered at the end</button>
+      </div>
+    </div>
+    <div class="key"><span><i style="--c:#9887ef"></i>For the member who goes dark</span><span><i style="--c:#a3adb0"></i>For everyone else</span><span><i style="--c:#e4f3f2"></i>For the colony as a whole</span></div>
+    <svg id="choice" aria-label="What one more member going dark changes, by how many are already dark"></svg>
+    <p id="choice-sum"></p>
+    <details><summary>Show both as tables</summary><div class="scroll"><table class="stack" id="col-t"></table><table class="stack" id="choice-t"></table></div></details>
+  </div>
+</section>
+
+<section class="band" id="mv-s">
   <div class="wrap">
     <h2>Watch the same sea with and without the refusal</h2>
     <p>Each movie plays the colony where everyone glows beside the refusal, on one sea with the same random numbers, so every difference comes from the refusal. Each sea was chosen to be typical rather than dramatic.</p>
@@ -221,7 +244,7 @@ figcaption b{color:var(--ink)}
   </div>
 </section>
 
-<footer class="band">
+<footer class="band alt">
   <div class="wrap cols">
     <div>
       <h3>How the model works</h3>
@@ -295,13 +318,13 @@ const BLIND = [
 // ---------------------------------------------------------------- state
 
 const S = {who: 'thruster 2', how: 'dark', body: 'chain', rate: 3, leak: 2,
-  map: 'others_sheltered', tsM: 'progress', tsR: 2, chR: 2, chO: 'others_sheltered'};
+  map: 'others_sheltered', tsM: 'progress', tsR: 2, chR: 2, chO: 'others_sheltered', cf: 'alive'};
 const VALID = {who: ['any', ...POS], how: STANCES.map(s => s.id), body: ['chain', 'free'],
   rate: [0, 1, 2, 3, 4], leak: [0, 1, 2, 3, 4], map: Object.keys(OUT), tsM: Object.keys(TRACE),
-  tsR: [0, 2], chR: [0, 2], chO: KEY4};
+  tsR: [0, 2], chR: [0, 2], chO: KEY4, cf: ['alive', 'sheltered']};
 
 // Results, keyed by condition. Filled once the CSVs arrive.
-const D = new Map(), CH = new Map(), TR = new Map();
+const D = new Map(), CH = new Map(), TR = new Map(), CC = new Map(), CHO = new Map();
 let ready = false;
 const kD = (...parts) => parts.join('|');
 const cost = (o, who = S.who, how = S.how, li = S.leak, ri = S.rate, body = S.body) =>
@@ -676,6 +699,150 @@ function drawChannels() {
     rows.map(b => [b.label, ...STANCES.map(s => cell(CH.get(key(b.key, s.id)), spec))]));
 }
 
+// ---------------------------------------------------------------- the colony study
+
+const COL_SERIES = [
+  {o: 'colony_sheltered', label: 'Sheltered', c: '#7ff5e3'},
+  {o: 'colony_alive', label: 'Alive', c: '#f4e2b8'},
+];
+const PARTIES = [
+  {k: 'private', label: 'For the member who goes dark', c: '#9887ef'},
+  {k: 'others', label: 'For everyone else', c: '#a3adb0'},
+  {k: 'colony', label: 'For the colony as a whole', c: '#e4f3f2'},
+];
+const seaKey = () => [S.body, LEAKS[S.leak], RATES[S.rate]];
+const colonyCost = (stance, count, o) => CC.get(kD(...seaKey(), stance, count, o));
+const members = v => `${num(v, 2)} of 5`;
+const EVERYONE = {lantern: 'Everyone carries a Lantern', echo: 'Everyone loops an Echo'};
+
+function seaPhrase() {
+  const r = RATES[S.rate];
+  return `${S.body === 'chain' ? 'a chain' : 'free swimmers'}, ${r === 0 ? 'calm water' : `${r} hunter${r === 1 ? '' : 's'} a minute`}, leak ${LEAKS[S.leak]}`;
+}
+
+function drawColony() {
+  const svg = $('col'), W = svg.clientWidth || 640;
+  const L = 44, Rp = 12, T = 14, h = 250, H = T + h + 56;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  $('col-sea').textContent = `For the sea chosen at the top: ${seaPhrase()}.`;
+  // Columns: 0 to 5 members dark, then everyone on Lanterns and on Echoes.
+  const SLOTS = [0, 1, 2, 3, 4, 5].map(k => ({x: k, stance: 'dark', count: k, label: String(k)}))
+    .concat([{x: 6.4, stance: 'lantern', count: 5, label: 'Lanterns'}, {x: 7.6, stance: 'echo', count: 5, label: 'Echoes'}]);
+  const X = x => L + (x + 0.4) / 8.4 * (W - L - Rp), Y = v => T + h - v / 5 * h;
+  for (let v = 0; v <= 5; v++) {
+    el('line', {x1: L, x2: W - Rp, y1: Y(v), y2: Y(v), stroke: '#1a3540'}, svg);
+    txt(svg, L - 8, Y(v) + 4.5, String(v), {'text-anchor': 'end', class: 'ax'});
+  }
+  el('line', {x1: X(5.7), x2: X(5.7), y1: T, y2: T + h, stroke: '#2a4b57', 'stroke-dasharray': '3 4'}, svg);
+  // On a narrow screen the two stance names would touch: use their initials.
+  const roomy = X(7.6) - X(6.4) > 64;
+  for (const slot of SLOTS) {
+    txt(svg, X(slot.x), T + h + 18, roomy || slot.x < 6 ? slot.label : slot.label[0], {'text-anchor': 'middle', class: 'ax'});
+  }
+  txt(svg, X(2.5), T + h + 40, 'members who go dark', {'text-anchor': 'middle', class: 'ax'});
+  txt(svg, X(7), T + h + 40, 'everyone', {'text-anchor': 'middle', class: 'ax'});
+
+  for (const series of COL_SERIES) {
+    // Level = everyone glowing plus the paired change; band = its 95% interval.
+    const at = slot => {
+      if (slot.count === 0) {
+        const e = colonyCost('dark', 1, series.o);
+        return e && {v: e.b, lo: e.b, hi: e.b, e: null};
+      }
+      const e = colonyCost(slot.stance, slot.count, series.o);
+      return e && {v: e.b + e.c, lo: e.b + e.lo, hi: e.b + e.hi, e};
+    };
+    const dark = SLOTS.slice(0, 6).map(at);
+    if (dark.some(p => !p)) continue;
+    let band = '', line = '';
+    dark.forEach((p, k) => { band += `${k ? 'L' : 'M'}${X(k)} ${Y(p.hi)}`; line += `${k ? 'L' : 'M'}${X(k)} ${Y(p.v)}`; });
+    for (let k = 5; k >= 0; k--) band += `L${X(k)} ${Y(dark[k].lo)}`;
+    el('path', {d: band + 'Z', fill: series.c, 'fill-opacity': 0.15}, svg);
+    el('path', {d: line, fill: 'none', stroke: series.c, 'stroke-width': 2}, svg);
+    SLOTS.forEach((slot, i) => {
+      const p = i < 6 ? dark[i] : at(slot);
+      if (!p) return;
+      if (i >= 6) el('line', {x1: X(slot.x), x2: X(slot.x), y1: Y(p.lo), y2: Y(p.hi), stroke: series.c, 'stroke-width': 2}, svg);
+      el('circle', {cx: X(slot.x), cy: Y(p.v), r: 4.5, fill: series.c, stroke: '#0a2531', 'stroke-width': 1.5}, svg);
+      const hit = el('circle', {cx: X(slot.x), cy: Y(p.v), r: 11, fill: 'transparent'}, svg);
+      hover(hit, () => [
+        [i === 0 ? 'Everyone glows' : i < 6 ? `${slot.count} member${slot.count === 1 ? '' : 's'} dark` : EVERYONE[slot.stance], 'd'],
+        [`${series.label}: ${members(p.v)}`, 's', series.c],
+        ...(p.e ? [[`${sgn(p.e.c, 2)} against everyone glowing`], [`95%: ${sgn(p.e.lo, 2)} to ${sgn(p.e.hi, 2)}`, 'd']] : []),
+      ]);
+    });
+  }
+
+  const allDark = o => colonyCost('dark', 5, o);
+  const sh = allDark('colony_sheltered'), al = allDark('colony_alive');
+  $('col-sum').textContent = sh && al
+    ? `With everyone dark, ${members(al.b + al.c)} members survive (${members(al.b)} with everyone glowing) and ${members(sh.b + sh.c)} reach shelter (${members(sh.b)} with everyone glowing).`
+    : '';
+  table('col-t', ['Colony', 'Alive at the end', 'Sheltered at the end'], SLOTS.map(slot => {
+    const name = slot.count === 0 ? 'Everyone glows' : slot.stance === 'dark' ? `${slot.count} dark` : EVERYONE[slot.stance];
+    return [name, ...COL_SERIES.slice().reverse().map(series => {
+      // Everyone glowing is the baseline of any refusal; take it from the one-member row.
+      const e = slot.count ? colonyCost(slot.stance, slot.count, series.o) : colonyCost('dark', 1, series.o);
+      if (!e) return 'n/a';
+      return slot.count ? `${num(e.b + e.c, 2)} (${sgn(e.c, 2)})` : num(e.b, 2);
+    })];
+  }));
+}
+
+function drawChoice() {
+  const svg = $('choice'), W = svg.clientWidth || 640, fate = S.cf;
+  // T leaves a line above the plot for the unit, clear of the top tick.
+  const L = 52, Rp = 12, T = 30, h = 230, H = T + h + 52;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('height', H);
+  svg.replaceChildren();
+  const rows = [0, 1, 2, 3, 4].map(k => CHO.get(kD(...seaKey(), fate, k)));
+  if (rows.some(r => !r)) return;
+  const vals = [0];
+  for (const r of rows) for (const p of PARTIES) vals.push(r[p.k].lo, r[p.k].hi);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1e-9) { lo = -1; hi = 1; }
+  const pad = (hi - lo) * 0.06;
+  lo -= pad; hi += pad;
+  const X = k => L + (k + 0.3) / 4.6 * (W - L - Rp), Y = v => T + h - (v - lo) / (hi - lo) * h;
+  for (const v of ticks(lo, hi, 5)) {
+    el('line', {x1: L, x2: W - Rp, y1: Y(v), y2: Y(v), stroke: v === 0 ? '#5d7f8a' : '#1a3540', 'stroke-width': v === 0 ? 1.5 : 1}, svg);
+    txt(svg, L - 8, Y(v) + 4.5, tickLabel(v), {'text-anchor': 'end', class: 'ax'});
+  }
+  for (let k = 0; k < 5; k++) txt(svg, X(k), T + h + 18, String(k), {'text-anchor': 'middle', class: 'ax'});
+  txt(svg, X(2), T + h + 40, 'members already dark when one more joins them', {'text-anchor': 'middle', class: 'ax'});
+  txt(svg, 0, 12, `change in members ${fate}`, {class: 'ax'});
+  for (const party of PARTIES) {
+    let band = '', line = '';
+    rows.forEach((r, k) => { band += `${k ? 'L' : 'M'}${X(k)} ${Y(r[party.k].hi)}`; line += `${k ? 'L' : 'M'}${X(k)} ${Y(r[party.k].c)}`; });
+    for (let k = 4; k >= 0; k--) band += `L${X(k)} ${Y(rows[k][party.k].lo)}`;
+    el('path', {d: band + 'Z', fill: party.c, 'fill-opacity': 0.12}, svg);
+    el('path', {d: line, fill: 'none', stroke: party.c, 'stroke-width': 2}, svg);
+    rows.forEach((r, k) => {
+      const e = r[party.k];
+      el('circle', {cx: X(k), cy: Y(e.c), r: 4.5, fill: party.c, stroke: '#0a2531', 'stroke-width': 1.5}, svg);
+      const hit = el('circle', {cx: X(k), cy: Y(e.c), r: 11, fill: 'transparent'}, svg);
+      hover(hit, () => [
+        [`${k} already dark, one more joins`, 'd'], [party.label, '', party.c],
+        [`${sgn(e.c, 2)} members ${fate}`, 's'], [`95%: ${sgn(e.lo, 2)} to ${sgn(e.hi, 2)}`, 'd'],
+      ]);
+    });
+  }
+  // Where is going dark tempting, and where is it a dilemma?
+  const tempted = rows.map((r, k) => r.private.lo > 0 ? k : -1).filter(k => k >= 0);
+  const dilemma = tempted.filter(k => rows[k].colony.hi < 0);
+  const list = ks => ks.length === 5 ? 'however many are dark already' : `with ${ks.join(', ').replace(/, (\d)$/, ' or $1')} already dark`;
+  $('choice-sum').textContent = !tempted.length
+    ? `Here, going dark never clearly helps the member who does it to end ${fate}: there is no temptation.`
+    : dilemma.length
+      ? `Here, going dark helps the member who does it to end ${fate} ${list(tempted)}, and costs the colony ${list(dilemma)}: a social dilemma.`
+      : `Here, going dark helps the member who does it to end ${fate} ${list(tempted)}, without clearly costing the colony.`;
+  table('choice-t', ['Already dark', ...PARTIES.map(p => p.label)],
+    rows.map((r, k) => [String(k), ...PARTIES.map(p => `${sgn(r[p.k].c, 2)} (${sgn(r[p.k].lo, 2)} to ${sgn(r[p.k].hi, 2)})`)]));
+}
+
 // ---------------------------------------------------------------- time series
 
 function drawTrace() {
@@ -771,6 +938,8 @@ function render() {
   drawPositions();
   drawTrace();
   drawChannels();
+  drawColony();
+  drawChoice();
 }
 
 document.querySelectorAll('.seg[data-k]').forEach(g => g.addEventListener('click', e => {
@@ -825,8 +994,17 @@ async function load() {
   let bytes = 0;
   const tick = n => { bytes += n; status.textContent = `Loading the results… ${(bytes / 1e6).toFixed(1)} MB`; };
   try {
-    const [danger, channels, traces] = await Promise.all(
-      ['data/danger_costs.csv', 'data/channels_costs.csv', 'data/journey_traces.csv'].map(u => fetchText(u, tick)));
+    const [danger, channels, traces, colony, choice] = await Promise.all(
+      ['data/danger_costs.csv', 'data/channels_costs.csv', 'data/journey_traces.csv',
+        'data/colony_costs.csv', 'data/colony_choice.csv'].map(u => fetchText(u, tick)));
+    for (const r of csv(colony)) CC.set(kD(r.body, +r.leak, +r.hunter_rate, r.stance, +r.count, r.outcome), est(r));
+    for (const r of csv(choice)) {
+      CHO.set(kD(r.body, +r.leak, +r.hunter_rate, r.fate, +r.already_dark), {
+        private: {c: +r.private_gain, lo: +r.private_low, hi: +r.private_high},
+        others: {c: +r.others_effect, lo: +r.others_low, hi: +r.others_high},
+        colony: {c: +r.colony_effect, lo: +r.colony_low, hi: +r.colony_high},
+      });
+    }
     for (const r of csv(danger)) D.set(kD(r.body, +r.leak, +r.hunter_rate, r.refuser, r.stance, r.outcome), est(r));
     for (const r of csv(channels)) CH.set([+r.hunter_rate, r.blind, r.refuser, r.stance, r.outcome].join('|'), est(r));
     for (const r of csv(traces)) {

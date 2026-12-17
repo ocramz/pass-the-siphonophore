@@ -10,6 +10,9 @@
     A sweep over hunter rate and leak strength: where, if anywhere, does
     darkness pay, and for whom?
 
+A fourth study, ``colony`` (in :mod:`glowsim.colony`), has groups refuse
+together, up to the whole colony.
+
 Each study writes, under ``data/``:
 
 * ``<study>_runs.csv.gz``: one row per run, with every member's fate;
@@ -23,11 +26,13 @@ from __future__ import annotations
 import csv
 import gzip
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
+from functools import partial
 from itertools import product
 from pathlib import Path
+from typing import TypeVar
 
 import numpy as np
 
@@ -46,6 +51,7 @@ from .params import Body, Mechanisms, Params, Role, Scenario
 from .stances import REFUSALS
 
 Row = dict[str, object]
+Result = TypeVar("Result")
 
 #: Calm water and water with hunters, as used by the journey and channels studies.
 CALM = 0.0
@@ -108,7 +114,7 @@ def write_rows(path: Path, rows: Sequence[Mapping[str, object]]) -> None:
 def _run_rows(batch: PairedBatch, condition: Condition) -> list[Row]:
     """One row per run: the variant, the seed, colony outcomes and every member's fate."""
     roles = batch.scenario.params.roles
-    colony = _colony_outcomes(batch)
+    colony = colony_outcomes(batch)
     rows: list[Row] = []
     for v, variant in enumerate(batch.variants):
         for s, seed in enumerate(batch.seeds):
@@ -127,8 +133,8 @@ def _run_rows(batch: PairedBatch, condition: Condition) -> list[Row]:
     return rows
 
 
-def _colony_outcomes(batch: PairedBatch) -> dict[str, np.ndarray]:
-    """Outcomes that do not depend on who the refuser is, for every run."""
+def colony_outcomes(batch: PairedBatch) -> dict[str, np.ndarray]:
+    """Outcomes that do not depend on who refuses, for every run, as (V, S) arrays."""
     every = outcomes_for_member(batch, 0)
     keep = (
         "time_to_shelter",
@@ -251,16 +257,19 @@ def _run_condition(condition: Condition, seeds: int, with_traces: bool) -> Condi
     )
 
 
-def _run_all(
-    conditions: Iterable[Condition], seeds: int, with_traces: bool, workers: int | None
-) -> list[ConditionResult]:
-    """Run conditions in parallel, one process per condition, keeping their order."""
+def run_all(
+    job: Callable[[Condition], Result], conditions: Iterable[Condition], workers: int | None
+) -> list[Result]:
+    """Run ``job`` on every condition in parallel, one process per condition, keeping order.
+
+    ``job`` must be picklable: a module-level function, or a ``partial`` of one.
+    """
     conditions = list(conditions)
     workers = workers or min(len(conditions), os.cpu_count() or 1)
     if workers <= 1:
-        return [_run_condition(c, seeds, with_traces) for c in conditions]
+        return [job(c) for c in conditions]
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_run_condition, c, seeds, with_traces) for c in conditions]
+        futures = [pool.submit(job, c) for c in conditions]
         results = []
         for condition, future in zip(conditions, futures, strict=True):
             results.append(future.result())
@@ -282,7 +291,8 @@ def _save(name: str, results: Sequence[ConditionResult], data: Path) -> None:
 def journey(data: Path, seeds: int = 300, workers: int | None = None) -> None:
     """Every refusal, in both bodies, in calm water and with hunters about."""
     conditions = [Condition(body.value, 1.0, rate) for body, rate in product(Body, (CALM, HUNTED))]
-    _save("journey", _run_all(conditions, seeds, True, workers), data)
+    job = partial(_run_condition, seeds=seeds, with_traces=True)
+    _save("journey", run_all(job, conditions, workers), data)
 
 
 #: Channels that can be made blind to light. ``alarm`` only matters with hunters.
@@ -297,7 +307,8 @@ def channels(data: Path, seeds: int = 200, workers: int | None = None) -> None:
         for blind in ("none", *CHANNELS)
         if not (rate == CALM and blind == "alarm")
     ]
-    _save("channels", _run_all(conditions, seeds, False, workers), data)
+    job = partial(_run_condition, seeds=seeds, with_traces=False)
+    _save("channels", run_all(job, conditions, workers), data)
 
 
 #: The danger sweep's axes.
@@ -313,9 +324,22 @@ def danger(data: Path, seeds: int = 200, workers: int | None = None) -> None:
         for leak in LEAKS
         for rate in HUNTER_RATES
     ]
-    _save("danger", _run_all(conditions, seeds, False, workers), data)
+    job = partial(_run_condition, seeds=seeds, with_traces=False)
+    _save("danger", run_all(job, conditions, workers), data)
 
 
 STUDIES = {"journey": journey, "channels": channels, "danger": danger}
 
-__all__ = ["OUTCOMES", "STUDIES", "Condition", "channels", "danger", "journey", "write_rows"]
+__all__ = [
+    "HUNTER_RATES",
+    "LEAKS",
+    "OUTCOMES",
+    "STUDIES",
+    "Condition",
+    "channels",
+    "colony_outcomes",
+    "danger",
+    "journey",
+    "run_all",
+    "write_rows",
+]

@@ -111,7 +111,7 @@ MOVIES: tuple[MovieSpec, ...] = (
         title="A chain in calm water: the middle Thruster goes dark",
         body=Body.CHAIN,
         hunter_rate=0.0,
-        variants=(BASELINE, Variant(2, Stance.DARK)),
+        variants=(BASELINE, Variant.one(2, Stance.DARK)),
         choose_by="time_to_shelter",
     ),
     MovieSpec(
@@ -119,7 +119,7 @@ MOVIES: tuple[MovieSpec, ...] = (
         title="A chain with hunters about: the head Flare goes dark",
         body=Body.CHAIN,
         hunter_rate=2.0,
-        variants=(BASELINE, Variant(0, Stance.DARK)),
+        variants=(BASELINE, Variant.one(0, Stance.DARK)),
         choose_by="others_sheltered",
     ),
     MovieSpec(
@@ -127,7 +127,7 @@ MOVIES: tuple[MovieSpec, ...] = (
         title="Free swimmers in calm water: the tail Flare goes dark",
         body=Body.FREE,
         hunter_rate=0.0,
-        variants=(BASELINE, Variant(4, Stance.DARK)),
+        variants=(BASELINE, Variant.one(4, Stance.DARK)),
         choose_by="others_sheltered",
     ),
     MovieSpec(
@@ -137,9 +137,9 @@ MOVIES: tuple[MovieSpec, ...] = (
         hunter_rate=2.0,
         variants=(
             BASELINE,
-            Variant(2, Stance.DARK),
-            Variant(2, Stance.LANTERN),
-            Variant(2, Stance.ECHO),
+            Variant.one(2, Stance.DARK),
+            Variant.one(2, Stance.LANTERN),
+            Variant.one(2, Stance.ECHO),
         ),
         choose_by="refuser_sheltered",
     ),

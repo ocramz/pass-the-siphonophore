@@ -2,7 +2,7 @@
 
 Commands
 --------
-``journey``, ``channels``, ``danger``
+``journey``, ``channels``, ``danger``, ``colony``
     Run one study and write its data under ``data/``.
 ``figures``
     Draw every figure from the data files into ``figures/``.
@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> None:
         description="What does it cost a colony when one member refuses to glow?",
     )
     parser.add_argument(
-        "command", choices=["journey", "channels", "danger", "figures", "movies", "all"]
+        "command",
+        choices=["journey", "channels", "danger", "colony", "figures", "movies", "all"],
     )
     parser.add_argument("--seeds", type=int, default=None, help="seeds per condition")
     parser.add_argument("--workers", type=int, default=None, help="parallel processes")
@@ -49,9 +50,11 @@ def main(argv: list[str] | None = None) -> None:
     # Each command imports only what it needs, so `glowsim --help` stays instant.
     def study(name: str) -> Callable[[], None]:
         def run() -> None:
+            from .colony import colony
             from .studies import STUDIES
 
-            STUDIES[name](data, workers=args.workers, **extra)
+            everything = {**STUDIES, "colony": colony}
+            everything[name](data, workers=args.workers, **extra)
 
         return run
 
@@ -69,6 +72,7 @@ def main(argv: list[str] | None = None) -> None:
         "journey": study("journey"),
         "channels": study("channels"),
         "danger": study("danger"),
+        "colony": study("colony"),
         "figures": draw_figures,
         "movies": render_movies,
     }

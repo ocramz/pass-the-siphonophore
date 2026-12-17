@@ -43,7 +43,10 @@ What the four cells have in common:
    hunters about, the Echo is the worst for the refuser (−19 points of survival):
    it can be seen but cannot be helped.
 
-In this model, one member's darkness cannot hide a glowing colony.
+In this model, one member's darkness cannot hide a glowing colony. And a colony
+that goes dark together is hidden but lost. Nobody is struck, but in a chain
+nobody gets home either. Each member is still tempted to go dark, one at a time
+(see [When the whole colony goes dark](#when-the-whole-colony-goes-dark)).
 
 ## Running it
 
@@ -62,6 +65,7 @@ read from it:
 uv run glowsim journey       # 300 seeds × 4 conditions, with time series
 uv run glowsim channels      # 200 seeds × 11 channel knock-outs
 uv run glowsim danger        # 200 seeds × 50 cells of leak × hunter rate
+uv run glowsim colony        # 200 seeds × 50 cells × 34 groups (about 25 min)
 uv run glowsim figures       # data/ → figures/*.png
 uv run glowsim movies        # → movies/*.mp4 and a poster *.png for each
 ```
@@ -73,7 +77,7 @@ processes, and `--root DIR` sets where `data/`, `figures/` and `movies/` go.
 Checks:
 
 ```sh
-uv run pytest                # 11 tests on the model's invariants
+uv run pytest                # 16 tests on the model's invariants
 uv run ruff check src tests  # lint
 uv run ruff format --check src tests
 uv run mypy                  # strict typing
@@ -86,7 +90,8 @@ Every result is deterministic. A seed fixes every random number a run draws
 
 `explorer.html` is an interactive page over the same results. Choose who
 refuses and how, set the body, the hunters and the leak, and read the costs,
-heat maps, position plots, time series, channel knock-outs and movies. It reads
+heat maps, position plots, time series, channel knock-outs, the colony going
+dark together, and the movies. It reads
 `data/*.csv` and `movies/` from this folder, so serve the folder instead of
 opening the file directly:
 
@@ -224,6 +229,90 @@ leak 0, the costs are small, and the only gain on the whole map is there: going
 dark with 4 hunters a minute (+6 points). An Echo's survival among free swimmers
 falls steeply as the leak rises (−55 points at leak 2 and 4 hunters a minute).
 
+### When the whole colony goes dark
+
+If going dark keeps a member safe, why wouldn't the whole colony do it? The
+colony study (`src/glowsim/colony.py`) runs every group of members going dark
+together: all 31 groups, from one member to all five. It also runs the whole
+colony carrying Lanterns and the whole colony looping Echoes. Each group is
+paired with the all-glowing colony on the same 200 seas, in the same 50 cells
+of body, leak and hunter rate as the danger study. Groups of the same size are
+pooled over which members they are.
+
+![Members sheltered and alive against how many go dark](figures/colony_how_many.png)
+
+**When everyone goes dark, nobody is struck and nobody is lost, but few get
+home.** In a chain, no member reaches shelter on any of the 25 seas, against
+4.62–5.00 of 5 with everyone glowing. Among free swimmers, 1.19–1.94 do,
+against 2.60–5.00. Nobody shows the way. The Flares know it, but a dark Flare
+passes nothing on, so the Thrusters wander. A free Flare can still swim home on
+its own, but a chain goes where its Thrusters push it.
+
+In calm water, a chain never gets home with both Flares dark, and almost always
+does while either Flare glows. Pooled over groups, 0 to 5 members dark leave
+5.00, 5.00, 4.50, 3.50, 1.99 and 0 members sheltered. That is 5 × the chance
+that a group of that size leaves a Flare glowing.
+
+**Survival is U-shaped in how many go dark.** In a chain with 2 hunters a
+minute, 4.86 of 5 survive when everyone glows, 4.01 when three are dark, and
+all 5 when everyone is. Each member who goes dark leaves fewer glowing targets,
+and the hunters strike the ones left: strikes rise from 0.50 with nobody dark
+to 2.78 with three dark, then fall to none. Among free swimmers, survival is
+lowest with two dark (3.80 of 5). A half-dark colony is the most dangerous one
+to be in.
+
+**Lanterns or Echoes for everyone do no better.** Neither passes on the way, so a
+chain of Lanterns or of Echoes gets nobody home either. And both can be found.
+In a chain with 2 hunters a minute, 4.50 of 5 survive on Lanterns
+(1.07 strikes) and 2.44 on Echoes (5.07 strikes). Everyone on Echoes is the
+worst colony of all: it is struck most and cannot read anyone's distress.
+
+![The whole colony refusing, across leak and hunter rate](figures/colony_map.png)
+
+Across the whole map, there is no sea where the whole colony refusing gets more
+of it home. The smallest loss is 0.67 members (free swimmers going dark, leak 0,
+4 hunters a minute). With any hunters about, going dark together keeps more
+alive in every sea (+0.04 to +1.30 members). Lanterns for everyone lose members
+in 39 of 40 hunted seas. Echoes for everyone do too, except in a chain that does
+not leak at all.
+
+#### Would each member choose the dark?
+
+The other question is a choice. A member decides whether to join a group that
+is already dark. Compare the group with and without that member on the same
+seas, and split the change three ways: for the member who joins, for everyone
+else, and for the colony as a whole (the sum of the two). A member is
+*tempted* where its own gain is above zero, with its 95% interval clear of zero.
+Where a member is tempted and the colony loses, going dark is a social dilemma.
+It pays the one who chooses it, and a colony that makes that choice is worse off.
+
+![What one more member going dark changes, by how many are dark already](figures/colony_choice.png)
+
+- **For staying alive, the dark always tempts.** In every one of the 200 hunted
+  cells (two bodies, five leaks, four hunter rates, 0–4 already dark), joining
+  the dark raises the joiner's own survival.
+- **While few are dark, the colony pays for it.** In 80 of those cells, the
+  colony ends with fewer members alive. These are the cells with 0–2 already
+  dark in a chain, and 0–1 (once 2) among free swimmers. In a chain with 2 hunters
+  a minute, the joiner gains 3, 8 and 22 points of survival, while the colony
+  loses 0.19, 0.34 and 0.32 members.
+- **Once most are dark, the dark pays everyone.** With three or four already
+  dark, the last glowers are the hunters' only targets. Each one that goes dark
+  takes a target away, and the colony gains (+0.21 and +0.78 members in that
+  chain).
+- **For getting home, the dark rarely tempts.** In a chain, going dark never
+  raises a member's own chance of shelter by more than 2 points, and it costs
+  the colony up to 2.2 members sheltered. Among free swimmers with hunters
+  about, a member who joins three or four dark ones is 2–22 points more likely
+  to get home, while the colony still loses. There are 34 tempted cells in all,
+  and 21 of them are dilemmas.
+
+So a colony that cares only about staying alive slides into darkness. Every
+step pays the member who takes it. The first steps cost the others more than
+they gain, and the last steps pay everyone. The slide ends in a colony that is
+safe and lost: in a chain, nobody gets home. A colony that cares about getting
+home is not tempted, at least in a chain.
+
 ## Movies
 
 Each movie plays the all-glowing baseline and the refusal side by side, on the
@@ -262,20 +351,36 @@ These are suggestions read from a toy model, not findings about the game.
 - **Care cushions a refusal when it matters.** With hunters about, blinding care
   makes a refusal cost the others more (0.39 members instead of 0.24) and
   stretches the delay from +8 s to +13 s.
+- **Getting home has to matter more than staying hidden.** If survival is all
+  that is at stake, each member is tempted to go dark, and a fully dark colony
+  is perfectly safe. The game needs the shelter, or a time limit, to weigh more
+  than a strike, so that the slide into darkness has a price players feel.
+- **A hunter that cannot see a dark member at all makes the dark too safe.** A
+  hunter that senses dark members dimly, or follows the colony's summed glow,
+  would keep a fully dark colony from being free. That is untested here.
+- **The last lights carry the colony.** With most of the colony dark, the few
+  still glowing draw every strike, and the way home runs through them. In a
+  chain, one glowing Flare is enough to get everyone home. That is a role worth
+  making visible.
+- **Half-dark is the worst colony to be in.** Survival dips lowest with two or
+  three members dark, not with none or all.
 
 ## Limits
 
 - It is a toy model. The results follow from its assumptions, and the parameters
   were set by hand.
 - **Stances are fixed for the whole run.** No one switches between glowing and
-  dark in response to danger. There is no "kind reading" policy, and the
-  colony never goes dark as a whole.
+  dark in response to danger, and there is no "kind reading" policy. The colony
+  study compares fixed groups. Its "choice" asks what one more member going dark
+  would change, but no member actually chooses, learns or responds.
+- Each choice is judged on one outcome at a time, either staying alive or
+  getting home. Real players would weigh both, and more.
 - A hunter chases the brightest *individual* light. It does not follow the
   colony's summed glow.
 - The 95% intervals assume independent seeds and a normal mean. With 200–300
   seeds, that is reasonable for every outcome reported here.
 
-Follow-ups worth trying: the whole colony going dark together; members who go
+Follow-ups worth trying: hunters that sense dark members dimly; members who go
 dark only when a hunter is near; members who read one another kindly (more care
 for a member whose light is unclear); and porting the channels into the
 Godot sim.
@@ -291,6 +396,10 @@ show in the light, where 1 is the default), `hunter_rate` (per minute) and
 |---|---|---|
 | `data/journey_costs.csv`, `data/channels_costs.csv`, `data/danger_costs.csv` | condition × refuser × stance × outcome | `refuser` (a position or `any`), `stance`, `outcome`, `baseline` and `refusal` (means), `cost` (the mean paired difference), `cost_low`, `cost_high` (95%), `seeds` |
 | `data/journey_runs.csv.gz`, `data/channels_runs.csv.gz`, `data/danger_runs.csv.gz` | single run | `refuser` (`none` for the baseline), `stance`, `seed`, the colony outcomes, `hunters`, then `alive_i`, `sheltered_i`, `alone_i` for each member `i` (0 = head Flare … 4 = tail Flare) |
+| `data/colony_costs.csv` | condition × stance × group size × outcome | `stance` (`dark`, `lantern` or `echo`), `count` (members refusing: 1–5 for `dark`, 5 for the others), then `outcome` to `seeds` as above, pooled over every group of that size |
+| `data/colony_group_costs.csv` | condition × stance × group × outcome | as `colony_costs.csv`, with `refusers` naming the group (such as `head flare + thruster 2`, or `everyone`) |
+| `data/colony_choice.csv` | condition × fate × members already dark | `fate` (`alive` or `sheltered`), `already_dark` (0–4), then the change when one more member joins them: `private_gain` (for that member), `others_effect` (summed over everyone else) and `colony_effect` (their sum), each with `_low` and `_high` (95%), and `seeds` |
+| `data/colony_runs.csv.gz` | single run | `stance`, `count`, `refusers` (`none` for the baseline), `seed`, the colony outcomes, `hunters`, then `alive_i`, `sheltered_i` for each member `i` |
 | `data/journey_traces.csv` | condition × stance × metric × time | `stance`, `metric`, `t` (s), `value`, `low`, `high`. The `glow` rows are the baseline itself. The other rows are the change from it, pooled over positions. |
 
 The outcomes, as defined in `src/glowsim/analysis.py`:
@@ -306,6 +415,7 @@ The outcomes, as defined in `src/glowsim/analysis.py`:
 | `mean_knowledge` | the Thrusters' confidence in the way while travelling, 0–1 |
 | `mean_light` | the mean light per member while travelling |
 | `strikes` | hunter strikes on the colony |
+| `refusers_sheltered`, `refusers_alive`, `glowers_sheltered`, `glowers_alive` | colony study only: the share of the refusing (or of the glowing) members who end sheltered, or alive. Empty when there are none. |
 
 ## Layout
 
@@ -321,6 +431,7 @@ refusing-to-glow/
 │   ├── experiment.py  paired runs: baseline and refusals on the same seeds
 │   ├── analysis.py    outcomes, paired costs and their intervals
 │   ├── studies.py     journey, channels and danger, written to data/
+│   ├── colony.py      the colony study: groups going dark together, and the choice
 │   ├── plots.py       data/ → figures/
 │   ├── movie.py       side-by-side movies via Pillow and ffmpeg
 │   └── cli.py         the `glowsim` command
