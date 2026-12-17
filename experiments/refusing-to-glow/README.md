@@ -1,0 +1,318 @@
+# Refusing to glow
+
+A toy simulation of the design concept's seed question:
+
+> **What does it cost a colony when one member refuses to glow?**
+
+A colony of five swims from the origin to a shelter 3000 units ahead. One
+member refuses to glow, in one of three ways, and the other four glow as usual.
+Each refusal is set against the same colony on the same sea with everyone
+glowing. The difference is the cost of that refusal.
+
+This folder is a standalone Python project. Godot skips it (`experiments/.gdignore`),
+and none of the game's files are touched.
+
+## The short answer
+
+| | Calm water | Hunters about (2 a minute) |
+|---|---|---|
+| **A chain** (bodies linked, like the game's colony) | **A few seconds.** Arrival takes +3.3 s longer (on a 68.5 s journey). Nobody is lost. | **The others pay.** The other four lose 0.20 members. The colony is 7.5 s slower and takes 0.40 more strikes. The refuser survives 3.3 points more often. |
+| **Free swimmers** (no links, they follow lights) | **The refuser pays most.** It reaches shelter 20–28 points less often, because no one can find it. The others lose 0.28 members, and arrival takes 25–31 s longer. | **Everyone pays.** A dark refuser survives 16 points more often but reaches shelter 20 points less often. The others lose about 0.5 members. |
+
+What the four cells have in common:
+
+1. **No way of refusing is free, and none helps the others.** Across the whole map
+   of leak × hunter rate below, the only cell where a refusal helps the other
+   four is a Lantern in a chain that does not leak at all, and only by
+   +0.01 to +0.05 members. There, the steady lantern draws the hunter away from
+   them.
+2. **Going dark keeps you safe, and the others pay for it.** A dark member cannot be
+   seen, so it is never struck. But the colony loses its light: the way is
+   passed on less well, beats drift apart, its distress goes unseen, and it
+   slows everyone it is linked to. The safety is private, and the costs are shared.
+   The starkest case is free swimmers with hunters about whose tail Flare goes
+   dark. The Flare survives 39 points more often, and the other four lose
+   1.25 members.
+3. **Where you are matters more than how you refuse.** In a chain, a dark Thruster
+   costs about 5 s and a dark Flare 0.2–0.4 s. Among free swimmers, the tail Flare
+   is the rear lookout that keeps stragglers on course. When it goes dark, the
+   others lose 1.35 members even in calm water.
+4. **The three refusals differ in who pays.** *Dark* is safe for the refuser.
+   The *Lantern* is findable but unreadable, and it is a decoy when everyone
+   else is dim. The *Echo* is findable but stale. Among free swimmers with
+   hunters about, the Echo is the worst for the refuser (−19 points of survival):
+   it can be seen but cannot be helped.
+
+In this model, one member's darkness cannot hide a glowing colony.
+
+## Running it
+
+You need [uv](https://docs.astral.sh/uv/) and, for the movies, `ffmpeg` on your `PATH`.
+
+```sh
+cd experiments/refusing-to-glow
+uv sync                      # Python 3.13, NumPy, matplotlib, Pillow
+uv run glowsim all           # every study, then the figures and movies
+```
+
+Or one step at a time. Each study writes to `data/`, and the last two steps
+read from it:
+
+```sh
+uv run glowsim journey       # 300 seeds × 4 conditions, with time series
+uv run glowsim channels      # 200 seeds × 11 channel knock-outs
+uv run glowsim danger        # 200 seeds × 50 cells of leak × hunter rate
+uv run glowsim figures       # data/ → figures/*.png
+uv run glowsim movies        # → movies/*.mp4 and a poster *.png for each
+```
+
+`--seeds N` sets the seeds per condition. Use `--seeds 30` for a quick look. The
+results are then noisier but the same in kind. `--workers N` sets the number of
+processes, and `--root DIR` sets where `data/`, `figures/` and `movies/` go.
+
+Checks:
+
+```sh
+uv run pytest                # 11 tests on the model's invariants
+uv run ruff check src tests  # lint
+uv run ruff format --check src tests
+uv run mypy                  # strict typing
+```
+
+Every result is deterministic. A seed fixes every random number a run draws
+(`glowsim/noise.py`), so rerunning reproduces the CSVs exactly.
+
+## The model
+
+Everything is in `src/glowsim/`, and `model.py` explains the order of each step
+at the top. In brief, each member gives off **light**:
+
+```
+light = (speech + leak × (effort + strain + fear)) × pulse(beat)
+```
+
+The *speech* part is meant. The *leak* part is not: effort, strain and fear show
+whether or not the member wants them to. That is the design concept's
+"your light leaks". Members see one another's light dimmed with distance, and
+everything they do depends only on what they can see. Five channels run
+through that light:
+
+| Channel | What legible light does | Its cost when it is missing |
+|---|---|---|
+| **relay** | Flares know the way. Thrusters learn it from the light of members who know it, and forget it slowly without that light. | Thrusters wander |
+| **rhythm** | Beats pull toward the beats members can see (Kuramoto). Pushing in step with your neighbours is more efficient. | Wasted push |
+| **care** | Strain arrives at random. Neighbours who can read your distress hold formation round you (giving up some push), and this heals you fast. | Strain lingers, so pushes are weaker |
+| **alarm** | Seeing a hunter, or fear in a neighbour's light, makes members swim harder and shine brighter. | A slower response to danger |
+| **suppression** | Holding your leaking light in takes effort. | Every refuser pushes less |
+
+**Hunters** arrive at random, at a given rate per minute. Each one chases the
+brightest light it can make out and strikes. A strike kills with a chance that
+grows with the target's strain, and otherwise wounds. **A hunter cannot see a
+dark member at all.**
+
+### The four stances
+
+| Stance | Findable? | Beat | Strain and fear show? | Passes on the way? | In the game |
+|---|---|---|---|---|---|
+| **glow** | yes | true | yes | yes | glowing with Space (`sim/pond.gd`) |
+| **dark** | no | none | no | no | the ward: *going dark* |
+| **lantern** | yes, steady | none | no | no | the Lantern cell (`sim/segments.gd`) |
+| **echo** | yes | a 3 s loop, stale | no | no | the Echo cell, `LOOP_SECONDS = 3.0` (`sim/segments.gd`) |
+
+Every refusal also pays the suppression cost, because it holds its own leak in.
+
+### Two bodies
+
+- **chain**: the five members are linked at fixed spacing, like the game's
+  colony. They are a head Flare, Thrusters 1–3 and a tail Flare: 5 players give
+  3 Thrusters and 2 Flares in the game's role picker (`sim/puzzle.gd`). Thrusters
+  push 5× harder than Flares here. In the game the ratio is `FLARE_PUSH = 0.08`
+  against 1.0.
+- **free**: no links. Each member steers toward the lights it can see. So a
+  member nobody can see, or that sees nobody, can get lost.
+
+All parameters, each with a comment, are in `src/glowsim/params.py`. They were
+set by hand so that the all-glowing colony arrives reliably in calm water. They
+were not fitted to anything.
+
+### How costs are measured
+
+Every refusal is run on **the same seeds** as the all-glowing baseline. Paired
+runs share every random number: the same currents, the same strain, the same
+hunters at the same moments. They stay identical until the refusal changes
+something (`tests/test_model.py` checks this). The cost on a seed is
+*refusal − baseline*. Each estimate is the mean over seeds with a normal 95%
+interval. "Any" pools the five positions. "The others" are the four members
+who did glow.
+
+`time_to_shelter` counts a colony that never made it in time as arriving at the
+end of the run (150 s). So it is a lower bound on the delay when hunters are about.
+
+## Results
+
+### Time series: the journey, step by step
+
+![Time series: the baseline and the cost of each refusal over time](figures/journey_timeseries.png)
+
+The top row is the way the all-glowing baseline covers over time. Every row
+below it is the change a refusal makes, pooled over the five positions, with a
+95% band. A chain in calm water falls a few points behind, and nothing else
+changes: it catches up and everyone is in by 90 s. With hunters about, the
+chain loses members for good, and the colony is *less* afraid, because one
+member's fear no longer shows. Among free swimmers, the Thrusters' knowledge of
+the way drains away, and the colony never makes up the lost ground.
+
+### Who pays
+
+![Who pays: the refuser and the other four, per stance and condition](figures/journey_who_pays.png)
+
+| Pooled over positions | Chain, calm | Chain, hunted | Free, calm | Free, hunted |
+|---|---|---|---|---|
+| Delay (s), dark | +3.3 | +7.5 | +30.9 | +39.8 |
+| Others sheltered (of 4), dark | 0 | −0.20 | −0.28 | −0.49 |
+| Refuser alive (points), dark / lantern / echo | 0 / 0 / 0 | +3.3 / +2.3 / +1.3 | 0 / 0 / 0 | +15.9 / −4.7 / −19.0 |
+| Refuser sheltered (points), dark / lantern / echo | 0 / 0 / 0 | +0.8 / +0.1 / −0.4 | −27.9 / −21.6 / −20.4 | −19.5 / −26.9 / −28.9 |
+| Strikes, baseline → dark | 0 | 0.51 → 0.90 | 0 | 1.90 → 2.42 |
+
+### Where the refuser sits
+
+![The cost of going dark by position in the colony](figures/journey_positions.png)
+
+### Which channel carries the cost
+
+![The cost of refusing with one channel blinded at a time](figures/channels.png)
+
+This study blinds one channel at a time in both the baseline and the refusal,
+so that the channel no longer depends on light. How much the cost shrinks shows
+how much of it runs through that channel (chain, dark, pooled):
+
+- **Calm water** (delay +3.3 s): suppression carries about 1.5 s, unseen strain
+  (care) about 1 s and rhythm about 0.4 s. Relay carries nothing, because the
+  two Flares always know the way and the chain pulls everyone along.
+- **With hunters** (the others lose 0.24): no single channel carries the cost.
+  Blinding relay, rhythm or suppression each removes 35–40% of it. Blinding
+  care or alarm makes it *larger* (−0.39 and −0.30). Without those channels,
+  the slowdown a refusal causes stretches the time spent under the hunter
+  (the delay grows from +8 s to +13–14 s).
+
+### How the cost changes with danger and leak
+
+![The cost of refusing across leak and hunter rate](figures/danger_map.png)
+
+In a chain, the cost to the other four grows with both the hunter rate and the
+leak: at leak 2 and 4 hunters a minute, they lose 0.41 members. Among free
+swimmers, they lose 0.2–0.7 members everywhere, even in calm water.
+
+The refuser's own fate in a chain hardly changes, with one exception: a
+**Lantern at leak 0**. Then the steady lantern is the brightest light in the
+colony, and its survival drops by up to 20 points. Among free swimmers, at any
+leak above zero, every refusal costs the refuser 10–59 points of shelter. At
+leak 0, the costs are small, and the only gain on the whole map is there: going
+dark with 4 hunters a minute (+6 points). An Echo's survival among free swimmers
+falls steeply as the leak rises (−55 points at leak 2 and 4 hunters a minute).
+
+## Movies
+
+Each movie plays the all-glowing baseline and the refusal side by side, on the
+same sea. Every difference you see comes from the refusal. The sea is chosen to
+be *typical*, not dramatic. Among the seas where the refusal had its usual
+effect, it is the one closest to the median, and the caption says how common
+that is. The strip at the bottom traces the way each panel's colony has covered,
+one line per panel, and × marks a member lost. Click a poster to open the movie.
+
+| | |
+|---|---|
+| [![A chain in calm water: the middle Thruster goes dark](movies/chain_calm_middle_dark.png)](movies/chain_calm_middle_dark.mp4) | [![A chain with hunters about: the head Flare goes dark](movies/chain_hunted_head_dark.png)](movies/chain_hunted_head_dark.mp4) |
+| **A chain in calm water, the middle Thruster goes dark.** It holds its light in, and the chain arrives a few seconds late. | **A chain with hunters about, the head Flare goes dark.** The hunter cannot see it and goes for the glowing others. Once the tail Flare is lost, nobody visible knows the way, and the survivors stall just short of the shelter. |
+| [![Free swimmers in calm water: the tail Flare goes dark](movies/free_calm_tail_dark.png)](movies/free_calm_tail_dark.mp4) | [![Free swimmers with hunters about: three ways to refuse](movies/free_hunted_stances.png)](movies/free_hunted_stances.mp4) |
+| **Free swimmers in calm water, the tail Flare goes dark.** Without the rear lookout, stragglers lose their way. | **Free swimmers with hunters about, three ways for Thruster 2 to refuse.** The baseline, dark, Lantern and Echo, all on the same sea. |
+
+Chains have no bending stiffness, so in the movies they curl into loose
+clusters. This does not change the results.
+
+## What this suggests for the game
+
+These are suggestions read from a toy model, not findings about the game.
+
+- **The cost of a refusal should be visible as a shared slowdown, not as damage
+  to the refuser.** In a chain, a dark member is as safe as the rest, and the
+  others carry the cost. If the colony can see that it is slower, that cost can
+  be read.
+- **Make the Flares' light worth reading.** The tail Flare going dark was the
+  most expensive refusal of all. The game's Flare beacon on the Thruster's edge
+  of vision (`art/puzzle_view.gd`) and the Thruster's vision radius of
+  350 + 90·glow (`art/habitat.gd`) are where that cost would show.
+- **The Lantern is a decoy.** It is safest for the others when the colony is
+  dim, and dangerous for whoever carries it.
+- **The Echo is the uneasy middle.** It costs about the same as going dark, and
+  it does not keep the refuser safe.
+- **Care cushions a refusal when it matters.** With hunters about, blinding care
+  makes a refusal cost the others more (0.39 members instead of 0.24) and
+  stretches the delay from +8 s to +13 s.
+
+## Limits
+
+- It is a toy model. The results follow from its assumptions, and the parameters
+  were set by hand.
+- **Stances are fixed for the whole run.** No one switches between glowing and
+  dark in response to danger. There is no "kind reading" policy, and the
+  colony never goes dark as a whole.
+- A hunter chases the brightest *individual* light. It does not follow the
+  colony's summed glow.
+- The 95% intervals assume independent seeds and a normal mean. With 200–300
+  seeds, that is reasonable for every outcome reported here.
+
+Follow-ups worth trying: the whole colony going dark together; members who go
+dark only when a hunter is near; members who read one another kindly (more care
+for a member whose light is unclear); and porting the channels into the
+Godot sim.
+
+## Data
+
+All files are plain CSV, and the per-run files are gzipped. Rows are keyed by
+the condition: `body` (chain or free), `leak` (how much effort, strain and fear
+show in the light, where 1 is the default), `hunter_rate` (per minute) and
+`blind` (the channel made blind to light, or `none`).
+
+| File | One row per | Columns after the condition |
+|---|---|---|
+| `data/journey_costs.csv`, `data/channels_costs.csv`, `data/danger_costs.csv` | condition × refuser × stance × outcome | `refuser` (a position or `any`), `stance`, `outcome`, `baseline` and `refusal` (means), `cost` (the mean paired difference), `cost_low`, `cost_high` (95%), `seeds` |
+| `data/journey_runs.csv.gz`, `data/channels_runs.csv.gz`, `data/danger_runs.csv.gz` | single run | `refuser` (`none` for the baseline), `stance`, `seed`, the colony outcomes, `hunters`, then `alive_i`, `sheltered_i`, `alone_i` for each member `i` (0 = head Flare … 4 = tail Flare) |
+| `data/journey_traces.csv` | condition × stance × metric × time | `stance`, `metric`, `t` (s), `value`, `low`, `high`. The `glow` rows are the baseline itself. The other rows are the change from it, pooled over positions. |
+
+The outcomes, as defined in `src/glowsim/analysis.py`:
+
+| Outcome | Meaning |
+|---|---|
+| `time_to_shelter` | s until every survivor was sheltered (the full 150 s if never) |
+| `colony_sheltered`, `colony_alive` | members sheltered, or alive, at the end, out of five |
+| `refuser_sheltered`, `refuser_alive` | the chance the refusing member ends sheltered, or alive |
+| `others_sheltered`, `others_alive` | of the other four, how many end sheltered, or alive |
+| `refuser_alone_time`, `others_alone_time` | s spent strained with nobody holding formation round you |
+| `mean_sync` | how in step the colony was while travelling, 0–1 |
+| `mean_knowledge` | the Thrusters' confidence in the way while travelling, 0–1 |
+| `mean_light` | the mean light per member while travelling |
+| `strikes` | hunter strikes on the colony |
+
+## Layout
+
+```
+refusing-to-glow/
+├── pyproject.toml, uv.lock, .python-version
+├── src/glowsim/
+│   ├── params.py      every parameter, with comments; Scenario and Mechanisms
+│   ├── stances.py     glow, lantern, echo, dark, and what each one's light carries
+│   ├── noise.py       one random stream per seed, shared by paired runs
+│   ├── model.py       the simulation: many runs stepped together in NumPy
+│   ├── record.py      time series and movie frames, recorded as it runs
+│   ├── experiment.py  paired runs: baseline and refusals on the same seeds
+│   ├── analysis.py    outcomes, paired costs and their intervals
+│   ├── studies.py     journey, channels and danger, written to data/
+│   ├── plots.py       data/ → figures/
+│   ├── movie.py       side-by-side movies via Pillow and ffmpeg
+│   └── cli.py         the `glowsim` command
+├── tests/test_model.py
+├── data/              study results (CSV)
+├── figures/           PNG figures
+└── movies/            MP4 movies and a PNG poster for each
+```
